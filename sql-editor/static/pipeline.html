@@ -156,6 +156,11 @@
   #steps .fbody { padding: 10px 14px 12px; overflow: auto; min-height: 0; }
   #steps.collapsed .fbody { display: none; } #steps.collapsed .fhead { border-bottom: 0; }
   #steps p { margin: 0 0 8px; }
+  /* Lab 5 (revenue analytics → Grafana) is optional and hidden unless switched on. */
+  body:not(.show-opt) .opt { display: none; }
+  #steps .optrow { display: flex; align-items: flex-start; gap: 8px; margin-top: 10px; padding-top: 10px;
+                   border-top: 1px solid var(--border); cursor: pointer; }
+  #steps .optrow input { margin: 2px 0 0; accent-color: var(--accent); }
   #steps ol { margin: 0; padding-left: 20px; } #steps li { margin: 3px 0; } #steps b { color: var(--fg); }
   #steps .lab { margin-left: 4px; font-size: 11px; color: var(--muted); border: 1px solid var(--border);
                 border-radius: 999px; padding: 0 7px; white-space: nowrap; }
@@ -339,13 +344,13 @@
       <text class="region-label sources" x="22" y="42">DATA SOURCES</text>
       <rect class="region fluss" x="262" y="20" width="398" height="300" rx="10"/>
       <text class="region-label fluss" x="276" y="42">APACHE FLUSS · fluss.orders</text>
-      <rect class="region flink" x="704" y="20" width="196" height="450" rx="10"/>
+      <rect class="region flink" x="704" y="20" width="196" height="450" rx="10" data-full-h="450" data-core-h="330"/>
       <text class="region-label flink" x="718" y="42">APACHE FLINK · jobs</text>
       <rect class="region iceberg" x="944" y="20" width="196" height="290" rx="10"/>
       <text class="region-label iceberg" x="958" y="42">LAKEHOUSE</text>
-      <rect class="region warehouse" x="944" y="340" width="196" height="130" rx="10"/>
-      <text class="region-label warehouse" x="958" y="362">DATA WAREHOUSE</text>
-      <rect class="region consumers" x="1184" y="20" width="196" height="450" rx="10"/>
+      <rect class="region warehouse opt" x="944" y="340" width="196" height="130" rx="10"/>
+      <text class="region-label warehouse opt" x="958" y="362">DATA WAREHOUSE</text>
+      <rect class="region consumers" x="1184" y="20" width="196" height="450" rx="10" data-full-h="450" data-core-h="330"/>
       <text class="region-label consumers" x="1198" y="42">CONSUMERS</text>
 
       <!-- Jobs (arrows). data-edge matches /api/pipeline/status. -->
@@ -371,7 +376,7 @@
         <line class="edge" x1="880" y1="152" x2="960" y2="152" marker-end="url(#head)"/>
         <text class="edge-label" x="920" y="144" text-anchor="middle">commits</text>
       </g>
-      <g class="job" data-edge="revenue">
+      <g class="job opt" data-edge="revenue">
         <polyline class="edge" points="636,174 636,400 728,400" marker-end="url(#head)"/>
         <line class="edge" x1="880" y1="400" x2="960" y2="400" marker-end="url(#head)"/>
         <text class="edge-label" x="920" y="392" text-anchor="middle">upserts</text>
@@ -386,8 +391,8 @@
       <text class="edge-label" x="1170" y="270" text-anchor="middle">history</text>
       <polyline class="edge" points="644,166 666,166 666,326 1180,326 1180,300 1200,300" marker-end="url(#head)"/>
       <text class="edge-label" x="920" y="322" text-anchor="middle">fresh rows from Fluss</text>
-      <line class="edge" x1="1122" y1="400" x2="1200" y2="400" marker-end="url(#head)"/>
-      <text class="edge-label" x="1161" y="392" text-anchor="middle">queries</text>
+      <line class="edge opt" x1="1122" y1="400" x2="1200" y2="400" marker-end="url(#head)"/>
+      <text class="edge-label opt" x="1161" y="392" text-anchor="middle">queries</text>
 
       <!-- Boxes (tables and services). data-node matches /api/pipeline/status. -->
       <g class="node" data-node="kafka">
@@ -426,7 +431,7 @@
         <text class="title" x="816" y="148" text-anchor="middle">Tiering service</text>
         <text class="sub" x="816" y="166" text-anchor="middle">Fluss → Iceberg</text>
       </g>
-      <g class="node" data-node="revenue_job">
+      <g class="node opt" data-node="revenue_job">
         <rect class="box" x="730" y="374" width="150" height="52" rx="6"/>
         <use class="icon" href="#i-flink" x="736" y="390" width="20" height="20"/>
         <text class="title" x="816" y="396" text-anchor="middle">Revenue analytics</text>
@@ -444,7 +449,7 @@
         <text class="title" x="1053" y="214" text-anchor="middle">MinIO</text>
         <text class="sub" x="1053" y="232" text-anchor="middle" id="minioFiles">Parquet + metadata</text>
       </g>
-      <g class="node" data-node="revenue_1m">
+      <g class="node opt" data-node="revenue_1m">
         <rect class="box" x="962" y="374" width="160" height="52" rx="6"/>
         <use class="icon" href="#i-postgres" x="968" y="390" width="20" height="20"/>
         <text class="title" x="1053" y="396" text-anchor="middle">PostgreSQL</text>
@@ -468,7 +473,7 @@
         <text class="title" x="1293" y="284" text-anchor="middle">Flink</text>
         <text class="sub" x="1293" y="302" text-anchor="middle">Union Reads</text>
       </g>
-      <g class="node" data-node="grafana">
+      <g class="node opt" data-node="grafana">
         <rect class="box" x="1202" y="374" width="160" height="52" rx="6"/>
         <use class="icon" href="#i-grafana" x="1208" y="390" width="20" height="20"/>
         <text class="title" x="1293" y="396" text-anchor="middle">Grafana</text>
@@ -497,8 +502,11 @@
         <li><b>Enable</b> tiering on <code>orders_enriched</code>, then <b>Start</b> the tiering service; Polaris turns green after the first commit. <span class="lab">Lab 3 · Steps 11–12</span></li>
         <li><b>View data</b> on <b>Union read</b>: Iceberg alone next to Iceberg + Fluss. <span class="lab">Lab 4 · Step 15</span></li>
       <li>On <b>Flink · Iceberg</b>: <b>Create</b> the iceberg catalog, then <b>View data</b> to time-travel to the first snapshot, Flink reading Iceberg with no Fluss in the path. <span class="lab">Lab 4 · Step 18 bonus</span></li>
-      <li><b>Deploy</b> <code>revenue-analytics-sink</code> and open Grafana. <span class="lab">Lab 5 · Steps 19–20</span></li>
+      <li class="opt"><b>Deploy</b> <code>revenue-analytics-sink</code> and open Grafana. <span class="lab">Lab 5 · Steps 19–20</span></li>
       </ol>
+      <label class="optrow"><input type="checkbox" id="optToggle">
+        <span>Show the optional <b>Lab 5</b>: revenue analytics into a PostgreSQL warehouse and Grafana.
+          It is not part of the streamhouse path, so it is hidden by default.</span></label>
       <div class="legend">
         <span><i class="inactive"></i>not created yet</span>
         <span><i></i>created</span>
@@ -647,6 +655,8 @@ const LINKS = { minio: [9001, "/"], trino: [8978, "/"], grafana: [3000, "/d/stre
                 // the Iceberg table, in the editor's own Lakehouse browser (Polaris has no UI)
                 lakehouse: [8084, "/lake?table=orders.orders_enriched"] };
 const SVGNS = "http://www.w3.org/2000/svg";
+// Lab 5's boxes, arrows and buttons: optional, shown only when the attendee switches them on.
+const OPT_TARGETS = new Set(["revenue", "revenue_1m", "grafana"]);
 
 function drawPills() {
   const g = $("pills");
@@ -654,6 +664,7 @@ function drawPills() {
     const p = document.createElementNS(SVGNS, "g");
     p.setAttribute("class", "pill"); p.setAttribute("role", "button"); p.setAttribute("tabindex", "0");
     p.dataset.action = action; p.dataset.target = target;
+    if (OPT_TARGETS.has(target)) p.classList.add("opt");
     p.innerHTML = `<rect x="${x}" y="${y}" width="${w}" height="20" rx="10"/><text x="${x + w / 2}" y="${y + 14}" text-anchor="middle"></text>`;
     p.querySelector("text").textContent = label;
     const where = { kafka_ui: "the orders_log topic in Kafbat UI", cloudbeaver: "product_catalog in CloudBeaver (PostgreSQL — shop)",
@@ -674,7 +685,7 @@ function drawPills() {
 const pill = (action, target) => document.querySelector(`.pill[data-action="${action}"][data-target="${target}"]`);
 function setPill(p, label, cls, aria) {
   if (!p) return;
-  p.setAttribute("class", "pill" + (cls ? " " + cls : ""));
+  p.setAttribute("class", "pill" + (cls ? " " + cls : "") + (OPT_TARGETS.has(p.dataset.target) ? " opt" : ""));
   p.querySelector("text").textContent = label;
   p.setAttribute("aria-label", aria || label);
   p.setAttribute("aria-disabled", cls === "off");
@@ -1086,7 +1097,7 @@ function render(body, columns, rows) {
 // The view is a centre point in diagram units and a zoom factor relative to "fit"; the
 // SVG's viewBox is derived from it and the stage's size, so a resize keeps the zoom.
 const stage = $("stage"), svg = $("diagram");
-const CONTENT = { x: 0, y: 0, w: 1390, h: 480 }, MARGIN = 24, ZMIN = 0.5, ZMAX = 4;
+const CONTENT = { x: 0, y: 0, w: 1390, h: 480 }, CONTENT_H = { full: 480, core: 360 }, MARGIN = 24, ZMIN = 0.5, ZMAX = 4;
 let view = { cx: CONTENT.w / 2, cy: CONTENT.h / 2, z: 1 };
 let atFit = true;   // still showing the fitted view: re-fit on resize or when the panel changes
 // Where "fit" puts the diagram: the stage, minus the steps panel's column while the panel
@@ -1127,6 +1138,20 @@ function zoomAt(factor, clientX, clientY) {
   atFit = false;
   applyView();
 }
+// Show or hide the optional Lab 5: the CSS hides .opt, the Flink and Consumers columns get
+// shorter, the guide drops its Lab 5 steps and the view re-fits to what is left.
+let showOpt = store.get("pipeline.showOptional") === "1";
+function setOptional(on) {
+  showOpt = on;
+  store.set("pipeline.showOptional", on ? "1" : null);
+  document.body.classList.toggle("show-opt", on);
+  $("optToggle").checked = on;
+  for (const r of document.querySelectorAll("rect[data-full-h]")) r.setAttribute("height", on ? r.dataset.fullH : r.dataset.coreH);
+  CONTENT.h = on ? CONTENT_H.full : CONTENT_H.core;
+  guideUpdate();
+  fit();
+}
+$("optToggle").addEventListener("change", e => setOptional(e.target.checked));
 function panBy(dx, dy) { const scale = view.z * fitScale(); view.cx -= dx / scale; view.cy -= dy / scale; atFit = false; applyView(); }
 
 stage.addEventListener("wheel", e => {
@@ -1320,15 +1345,15 @@ const GUIDE = [
   { a: "view", t: "iceberg_flink", li: 5, lab: "Lab 4 · Step 18 bonus", title: "Time travel to the first snapshot",
     what: "Reads orders_enriched as of its <b>oldest snapshot</b>, with an OPTIONS('snapshot-id') hint. The id is filled in for you.",
     look: "Fewer events than now: the table as it was at the first commit." },
-  { a: "deploy", t: "revenue", li: 6, lab: "Lab 5 · Step 19", title: "Deploy revenue-analytics-sink",
+  { a: "deploy", t: "revenue", li: 6, opt: true, lab: "Lab 5 · Step 19", title: "Deploy revenue-analytics-sink",
     what: "1-minute <b>TUMBLE</b> windows per category over orders_enriched, upserted into the data warehouse's <b>revenue_1m</b> through the postgres JDBC catalog. It starts with the history (from Iceberg), then keeps up live.",
     look: "Revenue analytics turns green; revenue_1m follows when rows are confirmed.",
     done: s => s.edges.revenue.state === "running",
     until: s => s.nodes.revenue_1m.state === "live", wait: "revenue_1m turns green once a window is written — past windows right away, then one per minute." },
-  { a: "view", t: "revenue_1m", li: 6, lab: "Lab 5 · Step 19", title: "Look at revenue_1m",
+  { a: "view", t: "revenue_1m", li: 6, opt: true, lab: "Lab 5 · Step 19", title: "Look at revenue_1m",
     what: "A bounded read of the warehouse table, newest window first.",
     look: "One row per minute and category: orders, revenue, the lifecycle counts." },
-  { a: "open", t: "grafana", li: 6, lab: "Lab 5 · Step 20", title: "Open the Grafana dashboard",
+  { a: "open", t: "grafana", li: 6, opt: true, lab: "Lab 5 · Step 20", title: "Open the Grafana dashboard",
     what: "The Order Analytics dashboard, reading revenue_1m.",
     look: "A new point every minute. Hover a panel title's ⓘ for what it measures." },
 ];
@@ -1373,27 +1398,29 @@ function guideUpdate() {
     $("guide").hidden = true; $("guideRing").toggleAttribute("hidden", true); lis.forEach(li => li.classList.remove("done", "now"));
     return;
   }
-  const seen = seenSet(), done = GUIDE.map(g => stepDone(g, seen));
+  const steps = GUIDE.filter(g => showOpt || !g.opt);
+  const seen = seenSet(), done = steps.map(g => stepDone(g, seen));
   const i = done.indexOf(false);
-  guideStep = i < 0 ? null : GUIDE[i];
+  guideStep = i < 0 ? null : steps[i];
   // Still settling: a done step whose result is not visible yet (a box not green yet).
-  const waiting = GUIDE.find((g, k) => done[k] && g.until && !g.until(status));
+  const waiting = steps.find((g, k) => done[k] && g.until && !g.until(status));
   lis.forEach((li, k) => {
-    const mine = GUIDE.map((g, j) => [g, j]).filter(([g]) => g.li === k);
+    const mine = steps.map((g, j) => [g, j]).filter(([g]) => g.li === k);
     li.classList.toggle("done", mine.length > 0 && mine.every(([, j]) => done[j]));
     li.classList.toggle("now", !!guideStep && guideStep.li === k);
   });
   const n = done.filter(Boolean).length;
-  const bar = `<div class="bar" aria-hidden="true"><i style="width:${Math.round(100 * n / GUIDE.length)}%"></i></div>`;
+  const bar = `<div class="bar" aria-hidden="true"><i style="width:${Math.round(100 * n / steps.length)}%"></i></div>`;
   const waitHtml = waiting ? `<p class="wait"><span class="spinner" aria-hidden="true"></span><span>${waiting.wait}</span></p>` : "";
   if (!guideStep) {
     $("guide").innerHTML = `<div class="ghead">Guide<span class="spacer"></span><button type="button" data-g="off" title="Turn the guide off" aria-label="Turn the guide off">✕</button></div>
       <h3>✓ The whole pipeline is built</h3>
-      <p>Kafka and PostgreSQL flow through Fluss into Iceberg and the data warehouse; Flink, Trino and Grafana read it back. Every box and arrow still explains itself on hover.</p>${waitHtml}
+      <p>${showOpt ? "Kafka and PostgreSQL flow through Fluss into Iceberg and the data warehouse; Flink, Trino and Grafana read it back."
+                   : "Kafka and PostgreSQL flow through Fluss into Iceberg; Flink and Trino read it back, live and historical."} Every box and arrow still explains itself on hover.</p>${waitHtml}
       <div class="gact"><a data-g="restart" role="button" tabindex="0">Start the guide again</a></div>${bar}`;
   } else {
     const g = guideStep;
-    $("guide").innerHTML = `<div class="ghead">Next · ${i + 1} of ${GUIDE.length}<span class="lab">${g.lab}</span><span class="spacer"></span>
+    $("guide").innerHTML = `<div class="ghead">Next · ${i + 1} of ${steps.length}<span class="lab">${g.lab}</span><span class="spacer"></span>
         <button type="button" data-g="off" title="Turn the guide off" aria-label="Turn the guide off">✕</button></div>
       <h3>${g.title}</h3>
       <p>${g.what}</p>
@@ -1547,7 +1574,7 @@ $("structInsert").title = "Copy the table's name, to paste into a pop-up's SQL";
 
 // ── Start ────────────────────────────────────────────────────────────────────
 drawPills();
-guideUpdate();
+setOptional(showOpt);
 // No (valid) ?mode=: ask. Closing it with Esc counts as "on my own" — the Guide button is there later.
 if (MODE !== "guided" && MODE !== "explore") {
   let chosen = false;
