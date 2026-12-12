@@ -4,7 +4,7 @@
 # The tiering service is an ordinary Flink streaming job, shipped as a JAR by the Fluss
 # project (fluss-flink-tiering). It asks the Fluss coordinator which tables have
 # 'table.datalake.enabled' = 'true', reads their new log data, writes it out as Parquet
-# files on MinIO, and commits an Iceberg snapshot through Lakekeeper — once per Flink
+# files on MinIO, and commits an Iceberg snapshot through Polaris — once per Flink
 # checkpoint. ONE job serves every Fluss table in the cluster: you never deploy one per
 # table, you ALTER a table to opt it in.
 #

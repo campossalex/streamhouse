@@ -78,7 +78,7 @@ const cloudbeaver = sql => async cdp => {
 // is evaluated in the page, `after` cleans up, `before` runs ahead of the navigation.
 const SHOTS = [
   { name: "tools-homepage", url: `http://${HOST}/`, wait: 4000 },
-  { name: "lab1-redpanda-topic", url: `http://${HOST}:8082/topics/orders_log`, wait: 8000 },
+  { name: "lab1-kafka-topic", url: `http://${HOST}:8082/ui/clusters/streamhouse/all-topics/orders_log/messages`, wait: 8000 },
   { name: "lab1-orders-log", url: `http://${HOST}:8084/`,
     setup: editorRun("SELECT * FROM fluss.orders.orders_log;", { rows: 12 }), after: editorStop },
   { name: "lab2-product-count", url: `http://${HOST}:8084/`,
@@ -92,12 +92,8 @@ const SHOTS = [
       if (pre) pre.scrollTop = pre.scrollHeight; })` },
   // Cut below the running jobs: the completed list holds whatever ad hoc queries ran.
   { name: "lab3-flink-jobs", url: `http://${HOST}:8081/#/overview`, wait: 4000, clip: { x: 0, y: 0, width: W, height: 610 } },
-  // The table page's URL holds the warehouse id, which changes with every reset.
-  { name: "lab3-lakekeeper", wait: 5000, url: async () => {
-      const { warehouses } = await fetch(`http://${HOST}:8181/management/v1/warehouse`).then(r => r.json());
-      const id = warehouses.find(w => w.name === "lakehouse")["warehouse-id"];
-      return `http://${HOST}:8181/ui/warehouse/${id}/namespace/orders/table/orders_enriched`;
-    } },
+  // The SQL editor's Lakehouse browser (Polaris has no web UI of its own).
+  { name: "lab3-lakehouse", url: `http://${HOST}:8084/lake?table=orders.orders_enriched&tab=snapshots`, wait: 5000 },
   // MinIO: log in through its API with the lab's documented credentials, then browse.
   { name: "lab3-minio-files", wait: 5000,
     before: async cdp => {
@@ -106,7 +102,7 @@ const SHOTS = [
       await cdp.eval(`fetch("/api/v1/login", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ accessKey: "admin", secretKey: "password" }) }).then(r => r.status)`);
     },
-    url: `http://${HOST}:9001/browser/warehouse/${encodeURIComponent("lakehouse/orders/orders_enriched/data/__bucket=0/")}` },
+    url: `http://${HOST}:9001/browser/warehouse/${encodeURIComponent("lakehouse/orders/orders_enriched/data/")}` },
   { name: "lab4-union-read", url: `http://${HOST}:8084/`,
     setup: editorRun(null, { example: "Step 15 · one table", rows: 1, maxMs: 120000 }), after: editorStop },
   { name: "lab4-trino-select", url: `http://${HOST}:8978/`, wait: 6000,

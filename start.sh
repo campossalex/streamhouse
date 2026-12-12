@@ -2,7 +2,7 @@
 # start.sh — streaming lakehouse workshop bootstrap
 #
 # The streaming lakehouse labs on open source — Apache Flink 1.20, Apache Fluss 0.9 and
-# Apache Iceberg (Lakekeeper + MinIO), read back with Trino — all in Docker Compose.
+# Apache Iceberg (Apache Polaris + MinIO), read back with Trino — all in Docker Compose.
 #
 # Usage:
 #   cd streaming_lakehouse
@@ -92,7 +92,8 @@ print_manual_steps() {
        curl -s http://localhost:8081/jobs/overview | jq -r '.jobs[] | "\(.state) \(.name)"'
 
   Raw events on the topic:
-       docker compose exec redpanda rpk topic consume orders_log --num 3
+       docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
+         --bootstrap-server kafka:9092 --topic orders_log --from-beginning --max-messages 3
 
   Change a product and watch CDC carry it through to Fluss:
        docker compose exec postgres psql -U root -d shop -c \
@@ -146,21 +147,26 @@ wait_healthy() {
   echo " OK"
 }
 
-wait_healthy redpanda 24
+wait_healthy kafka 24
 wait_healthy postgres 24
 wait_healthy postgres-dwh 24
-wait_healthy lakekeeper 24
+wait_healthy polaris 24
 wait_healthy coordinator-server 36
 wait_healthy jobmanager 24
 wait_healthy sql-gateway 24
 wait_healthy trino 36
 
-# The warehouse is created by a one-shot container, so its absence here means that
-# container failed rather than that something is still starting.
-if ! curl -sf http://localhost:8181/management/v1/warehouse | grep -q '"name":"lakehouse"'; then
+# The catalog is created by a one-shot container, so its absence here means that
+# container failed rather than that something is still starting. Polaris answers only
+# with a token: log in as root first, as every engine does.
+POLARIS_TOKEN=$(curl -sf http://localhost:8181/api/catalog/v1/oauth/tokens \
+  -d grant_type=client_credentials -d client_id=root -d client_secret=s3cr3t \
+  -d scope=PRINCIPAL_ROLE:ALL | jq -r '.access_token // empty')
+if [ -z "$POLARIS_TOKEN" ] || ! curl -sf -H "Authorization: Bearer $POLARIS_TOKEN" \
+    http://localhost:8181/api/management/v1/catalogs | grep -q '"name":"lakehouse"'; then
   echo ""
-  echo "ERROR: the 'lakehouse' warehouse was not created in Lakekeeper."
-  docker compose logs lakekeeper-warehouse --tail=20
+  echo "ERROR: the 'lakehouse' catalog was not created in Polaris."
+  docker compose logs polaris-setup --tail=20
   exit 1
 fi
 
@@ -213,9 +219,10 @@ if [ "$SERVICES_ONLY" = "1" ]; then
   Flink SQL editor    →  http://localhost:8084   start here
   Flink Web UI        →  http://localhost:8081   (no jobs yet; tiering JAR deployed)
   CloudBeaver (Trino) →  http://localhost:8978
-  Lakekeeper UI       →  http://localhost:8181/ui
+  Lakehouse browser   →  http://localhost:8084/lake   (Polaris catalog: tables, snapshots, files)
+  Polaris REST API    →  http://localhost:8181/api/catalog   OAuth root / s3cr3t
   MinIO Console       →  http://localhost:9001   admin / password
-  Redpanda Console    →  http://localhost:8082
+  Kafbat UI (Kafka)   →  http://localhost:8082
   Grafana             →  http://localhost:3000   (empty until Lab 5)
 
   Kafka (from host):      localhost:19092   topic orders_log
@@ -264,9 +271,10 @@ cat <<'BANNER'
   Flink SQL editor    →  http://localhost:8084
   Flink Web UI        →  http://localhost:8081
   CloudBeaver (Trino) →  http://localhost:8978   first rows in ~1 minute
-  Lakekeeper UI       →  http://localhost:8181/ui
+  Lakehouse browser   →  http://localhost:8084/lake   (Polaris catalog: tables, snapshots, files)
+  Polaris REST API    →  http://localhost:8181/api/catalog   OAuth root / s3cr3t
   MinIO Console       →  http://localhost:9001   admin / password
-  Redpanda Console    →  http://localhost:8082
+  Kafbat UI (Kafka)   →  http://localhost:8082
   Grafana             →  http://localhost:3000   first 1-minute window in ~2 minutes
 
   Kafka (from host):      localhost:19092   topic orders_log

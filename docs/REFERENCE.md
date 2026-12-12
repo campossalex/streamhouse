@@ -9,7 +9,7 @@ How the environment is built and why, for whoever runs or changes it. To deploy 
 
 ```
   ┌───────────┐   orders_log    ┌──────────────────────────────┐
-  │ order-gen │ ──────────────► │ Redpanda (Kafka)             │
+  │ order-gen │ ──────────────► │ Apache Kafka (KRaft) ─ Kafbat│
   └───────────┘                 └──────────────┬───────────────┘
                                                │ job: kafka-to-fluss
                                                ▼
@@ -25,21 +25,22 @@ How the environment is built and why, for whoever runs or changes it. To deploy 
                                                │   PostgreSQL dwh.revenue_1m ──► Grafana
                                                ▼
                Iceberg  lakehouse.orders.orders_enriched
-               ├─ metadata ── Lakekeeper (REST catalog) ── catalog-db (Postgres)
+               ├─ metadata ── Apache Polaris (REST, OAuth) ── catalog-db (Postgres)
                └─ Parquet ─── MinIO  s3://warehouse/lakehouse/
                                                │
                            Trino ◄─────────────┘──► CloudBeaver
+                     Lakehouse browser (sql-editor /lake) ◄── Polaris + manifests on MinIO
 ```
 
 | Component | Container(s) | Role |
 |-----------|--------------|------|
 | Fluss | `zookeeper`, `coordinator-server`, `tablet-server` | Log and PK tables; creates the Iceberg table when one is ALTERed to `table.datalake.enabled` |
 | Flink | `jobmanager`, `taskmanager` | Session cluster: the pipeline jobs, the tiering service, ad hoc queries |
-| Flink SQL | `sql-gateway`, `sql-editor`, `sql-client` | Web editor (via the gateway's REST API) and the terminal client |
-| Lake | `minio`, `lakekeeper`, `catalog-db` | Object storage and the Iceberg REST catalog |
+| Flink SQL | `sql-gateway`, `sql-editor`, `sql-client` | Web editor (via the gateway's REST API), the Lakehouse browser at `/lake`, and the terminal client |
+| Lake | `minio`, `polaris`, `polaris-bootstrap`, `polaris-setup`, `catalog-db` | Object storage and the Iceberg REST catalog (Apache Polaris, metadata in PostgreSQL) |
 | Readers | `trino`, `cloudbeaver` | Plain Iceberg reads with no Fluss in the path |
 | Homepage | `homepage` | nginx serving `homepage/index.html` on port 80: a card per web UI, links built from the host the page was opened on, and a reachability check every 15 s |
-| Sources/sinks | `redpanda`, `postgres` (shop), `postgres-dwh` (data warehouse), `order-gen`, `grafana` | Order events, product catalog (CDC), the warehouse table revenue_1m, order analytics dashboard |
+| Sources/sinks | `kafka`, `kafka-ui`, `postgres` (shop), `postgres-dwh` (data warehouse), `order-gen`, `grafana` | Order events, product catalog (CDC), the warehouse table revenue_1m, order analytics dashboard |
 
 ---
 
@@ -196,7 +197,9 @@ want to submit another job that reads Kafka or CDC.
 | Versions | Flink 1.20 (`apache/flink:1.20-java17`), Fluss 1.0.0, Iceberg 1.10.1 (the Iceberg build bundled in `fluss-lake-iceberg` 1.0.0) |
 | Fluss config | `FLUSS_PROPERTIES` env var, appended to `server.yaml` by the image's entrypoint. Not a bind-mounted `server.yaml`: the entrypoint edits that file in place with `sed -i` |
 | Fluss remote storage | A shared named volume at `/fluss/remote-data`, not `s3://` — see below |
-| Iceberg catalog | Lakekeeper warehouse `lakehouse`, `sts-enabled: false`, `remote-signing-enabled: false`, static MinIO keys everywhere |
+| Iceberg catalog | Apache Polaris 1.9.1, catalog `lakehouse` on `s3://warehouse/lakehouse`, `stsUnavailable: true` (no vended credentials), static MinIO keys everywhere. Polaris has no anonymous access: every client (Fluss, tiering job, Flink, Trino, the SQL editor) logs in with OAuth client credentials `root:s3cr3t`, scope `PRINCIPAL_ROLE:ALL`. Persistence: `relational-jdbc` on `catalog-db`, schema `polaris_schema` (created by `polaris/catalog-db-init.sql`), realm bootstrapped by the admin tool |
+| Lakehouse browser | `sql-editor` `/lake`: Polaris has no web UI. Warehouses from Polaris's management API, everything else from the Iceberg REST API, and each snapshot's file list read from its manifest list and manifests (Avro, on MinIO) with `fastavro`. Snapshot ids go to the browser as strings: they are 64-bit |
+| Kafka | `apache/kafka` 4.4 in KRaft mode, one node (broker + controller). Every `KAFKA_*` setting is spelled out, including replication factor 1 for the internal topics; Kafbat UI on port 8082 |
 | Tiering service | `fluss-flink-tiering` JAR via `flink run -d` from the `jobmanager` container, so it inherits the cluster's 30s checkpoint interval — it commits to Iceberg on checkpoints |
 | Iceberg plugin in Fluss | The image's `plugins/iceberg/` has `fluss-lake-iceberg` but not S3FileIO; the entrypoints copy `iceberg-aws`, `iceberg-aws-bundle` and `failsafe` in from `lib/` |
 | Hadoop | Trino's relocated `hadoop-apache`, not `flink-shaded-hadoop-2-uber` — see below |
@@ -268,10 +271,17 @@ is on the Flink classpath — almost always `flink-shaded-hadoop-2-uber` in `lib
 `docker compose up -d --force-recreate jobmanager taskmanager sql-client sql-gateway`
 and resubmit: the recreated JobManager has no jobs.
 
-**`VerifyError` mentioning `S3V4RestSignerClient` at the first commit.** The Lakekeeper
-warehouse was created with remote signing enabled. It must be `false`, as in
-`lakekeeper/create-warehouse.json`; check with
-`curl -s 'localhost:8181/catalog/v1/config?warehouse=lakehouse' | jq .overrides`.
+**`NotAuthorizedException` / HTTP 401 from Polaris.** A client is missing the OAuth
+settings. Every Iceberg REST client needs `credential = root:s3cr3t` and
+`scope = PRINCIPAL_ROLE:ALL` (Trino: `iceberg.rest-catalog.security=OAUTH2` and the
+`oauth2.*` properties). A Fluss table created before the `datalake.iceberg.credential`
+setting existed carries no credential, so its union read fails: DROP and re-create it.
+Check Polaris itself with
+`curl -s localhost:8181/api/catalog/v1/oauth/tokens -d grant_type=client_credentials -d client_id=root -d client_secret=s3cr3t -d scope=PRINCIPAL_ROLE:ALL`.
+
+**`polaris-bootstrap` fails with `no schema has been selected to create in`.** Polaris
+does not create its database schema. `polaris/catalog-db-init.sql` creates it, but only
+on catalog-db's first start: on an older volume, `docker compose down -v` first.
 
 **The CDC job fails with `replication slot ... is active`.** Only one reader per slot:
 another `pgcdc-to-fluss` is already running, possibly one an attendee submitted. Cancel
@@ -300,7 +310,7 @@ docker compose down -v   # remove containers and every volume — the normal way
 ```
 
 A plain `docker compose down` (no `-v`) is not a useful middle ground: PostgreSQL, MinIO
-and the Lakekeeper catalog are on named volumes and survive, but ZooKeeper and the tablet
+and the Polaris catalog are on named volumes and survive, but ZooKeeper and the tablet
 server keep Fluss's metadata and data inside their containers, so the Fluss tables are
 gone while their Iceberg copies remain. Use `./start.sh --reset` to start clean (see [README.md](../README.md#run-locally)).
 

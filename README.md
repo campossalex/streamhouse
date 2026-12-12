@@ -1,8 +1,8 @@
 # Streamhouse Hands-on
 
 The Streamhouse workshop on open source only — **Apache Flink 1.20**, **Apache
-Fluss 1.0** and **Apache Iceberg 1.10**, with Lakekeeper, MinIO, Trino, Kafka
-(Redpanda), PostgreSQL and Grafana — all in one Docker Compose stack.
+Fluss 1.0** and **Apache Iceberg 1.10**, with Apache Polaris, MinIO, Trino, Apache
+Kafka (with Kafbat UI), PostgreSQL and Grafana — all in one Docker Compose stack.
 
 ![](docs/streamhouse_diagram.png)
 
@@ -130,26 +130,24 @@ to `0.0.0.0/0`.** Allow them only from your own IP, or the venue's egress range:
 | 8084 | Flink SQL editor | Attendees |
 | 8081 | Flink Web UI | Attendees |
 | 8978 | CloudBeaver (Trino) | Attendees |
-| 8181 | Lakekeeper UI | Attendees |
 | 9001 | MinIO Console | Attendees |
-| 8082 | Kafka Console | Attendees |
+| 8082 | Kafbat UI (Kafka) | Attendees |
 | 3000 | Grafana | Attendees |
 | 8080 | Trino Web UI | Attendees (optional) |
-| 5432, 5433, 8083, 9000, 9123, 19092 | PostgreSQL (shop, dwh), SQL Gateway, S3 API, Fluss, Kafka | **Nobody** — the containers reach each other on the internal Docker network; these are only for your own clients |
+| 5432, 5433, 8083, 8181, 9000, 9123, 19092 | PostgreSQL (shop, dwh), SQL Gateway, Polaris REST API, S3 API, Fluss, Kafka | **Nobody** — the containers reach each other on the internal Docker network; these are only for your own clients |
 
 **Outbound.** The instance needs internet access on the first `./start.sh` (and on every
-`--reset`, for the Python packages): Docker Hub, `quay.io`, Maven Central, PyPI,
-GitHub. In a private subnet that means a NAT gateway.
+`--reset`, for the Python packages): Docker Hub, Maven Central, PyPI, GitHub. In a private subnet that means a NAT gateway.
 
 **How the URLs work.** The homepage and the SQL editor build every link from the address
 you opened them with, so `http://<public-ip>` or `http://<public-dns>` just works — no
 configuration. Share **`http://<public-ip-or-dns>`** with attendees.
 
-**Kafka from outside the instance does not work as-is.** Redpanda advertises its external
+**Kafka from outside the instance does not work as-is.** Kafka advertises its external
 listener as `localhost:19092`, so a Kafka client on another machine connects and is then
 redirected to its own localhost. This does not affect the labs (every client runs inside
-the Docker network). To produce from outside, change `external://localhost:19092` in
-`--advertise-kafka-addr` (`docker-compose.yml`, service `redpanda`) to the instance's
+the Docker network). To produce from outside, change `EXTERNAL://localhost:19092` in
+`KAFKA_ADVERTISED_LISTENERS` (`docker-compose.yml`, service `kafka`) to the instance's
 public DNS name, and open 19092 to that client only.
 
 **No public ports at all?** Keep everything closed except SSH and use a tunnel from your
@@ -158,7 +156,7 @@ laptop; then use the same `localhost` URLs as locally (port 80 needs `sudo` on y
 ```bash
 sudo ssh -N -i key.pem ec2-user@<host> \
   -L 80:localhost:80 -L 8084:localhost:8084 -L 8081:localhost:8081 -L 8978:localhost:8978 \
-  -L 8181:localhost:8181 -L 9001:localhost:9001 -L 8082:localhost:8082 -L 3000:localhost:3000
+  -L 9001:localhost:9001 -L 8082:localhost:8082 -L 3000:localhost:3000
 ```
 
 ### 4. Clean up
@@ -179,9 +177,9 @@ Replace `localhost` with the instance's address when running on AWS.
 | **Environment homepage** — links to everything below, with live status | http://localhost | — | Start here |
 | **Flink SQL editor** | http://localhost:8084 | — | Labs 1–5 |
 | Flink Web UI | http://localhost:8081 | — | Labs 1–5 |
-| Kafka Console (Redpanda Console) | http://localhost:8082 | — | Lab 1 |
+| Kafbat UI (Kafka) | http://localhost:8082 | — | Lab 1 |
 | CloudBeaver (Trino) | http://localhost:8978 | anonymous; admin `cbadmin` / `Admin123` | Labs 3–4 |
-| Lakekeeper UI | http://localhost:8181/ui | — | Lab 3 |
+| Lakehouse browser (the Polaris catalog: tables, schema, snapshots, files) | http://localhost:8084/lake | — | Lab 3 |
 | MinIO Console | http://localhost:9001 | `admin` / `password` | Lab 3 |
 | Trino Web UI | http://localhost:8080 | any username | Lab 4 |
 | Grafana — *Order Analytics* | http://localhost:3000 | anonymous admin | Lab 5 |
@@ -190,10 +188,10 @@ Replace `localhost` with the instance's address when running on AWS.
 
 | Endpoint | From the host | Inside the Docker network (what the lab SQL uses) | Credentials |
 |---|---|---|---|
-| Kafka | `localhost:19092` | `redpanda:9092` | — |
+| Kafka | `localhost:19092` | `kafka:9092` | — |
 | Fluss coordinator | `localhost:9123` | `coordinator-server:9123` | — |
 | PostgreSQL — the shop's source database `shop` (`product_catalog`) | `localhost:5432` | `postgres:5432` | `shop_user` / `admin1`; CDC user `cdc_user` / `admin1` |
 | PostgreSQL — the data warehouse `dwh` (`revenue_1m`) | `localhost:5433` | `postgres-dwh:5432` | `dwh_user` / `admin1` |
-| Iceberg REST catalog | `http://localhost:8181/catalog` | `http://lakekeeper:8181/catalog` | warehouse `lakehouse` |
+| Iceberg REST catalog (Apache Polaris) | `http://localhost:8181/api/catalog` | `http://polaris:8181/api/catalog` | warehouse `lakehouse`; OAuth client credentials `root` / `s3cr3t`, scope `PRINCIPAL_ROLE:ALL` |
 | MinIO S3 API | `http://localhost:9000` | `http://minio:9000` | `admin` / `password` |
 | Flink SQL Gateway (REST) | `http://localhost:8083` | `http://sql-gateway:8083` | — |

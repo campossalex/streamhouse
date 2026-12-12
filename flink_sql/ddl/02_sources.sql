@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS orders_log_kafka (
   'connector'                    = 'kafka',
   'format'                       = 'json',
   'json.ignore-parse-errors'     = 'true',
-  'properties.bootstrap.servers' = 'redpanda:9092',
+  'properties.bootstrap.servers' = 'kafka:9092',
   'properties.group.id'          = 'flink-streaming-lakehouse',
   'scan.startup.mode'            = 'earliest-offset',
   'topic'                        = 'orders_log'

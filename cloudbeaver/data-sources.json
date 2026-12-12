@@ -5,7 +5,7 @@
       "provider": "generic",
       "driver": "trino_jdbc",
       "name": "Trino — Lakehouse",
-      "description": "Iceberg tables tiered by Fluss, catalogued by Lakekeeper. Query them as lakehouse.orders.*",
+      "description": "Iceberg tables tiered by Fluss, catalogued by Apache Polaris. Query them as lakehouse.orders.*",
       "save-password": true,
       "show-system-objects": false,
       "configuration": {

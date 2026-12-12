@@ -19,6 +19,7 @@ redact: statements reach the gateway verbatim.
 import glob
 import hashlib
 import hmac
+import io
 import json
 import os
 import re
@@ -28,6 +29,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from urllib.parse import quote, urlparse
 
+import fastavro
 import requests
 from flask import Flask, Response, jsonify, request, send_from_directory
 
@@ -37,7 +39,12 @@ PRELOAD_DDL = os.environ.get("PRELOAD_DDL", "false").lower() in ("1", "true", "y
 FLINK = os.environ.get("FLINK_URL", "http://jobmanager:8081").rstrip("/")
 TIERING_JAR_DIR = os.environ.get("TIERING_JAR_DIR", "/opt/tiering")
 TIERING_ARGS = os.environ.get("TIERING_ARGS", "/opt/tiering.args")
-LAKEKEEPER = os.environ.get("LAKEKEEPER_URL", "http://lakekeeper:8181").rstrip("/")
+# Apache Polaris, the Iceberg REST catalog. It answers only with an OAuth bearer token,
+# which the editor gets itself with the same root client credentials every engine uses.
+POLARIS = os.environ.get("POLARIS_URL", "http://polaris:8181").rstrip("/")
+POLARIS_CREDENTIAL = os.environ.get("POLARIS_CREDENTIAL", "root:s3cr3t")
+POLARIS_SCOPE = os.environ.get("POLARIS_SCOPE", "PRINCIPAL_ROLE:ALL")
+LAKE_WAREHOUSE = os.environ.get("LAKE_WAREHOUSE", "lakehouse")
 S3_ENDPOINT = os.environ.get("S3_ENDPOINT", "http://minio:9000").rstrip("/")
 S3_ACCESS_KEY = os.environ.get("S3_ACCESS_KEY", "admin")
 S3_SECRET_KEY = os.environ.get("S3_SECRET_KEY", "password")
@@ -303,6 +310,11 @@ def index():
 @app.route("/pipeline")
 def pipeline_page():
     return send_from_directory(app.static_folder, "pipeline.html")
+
+
+@app.route("/lake")
+def lake_page():
+    return send_from_directory(app.static_folder, "lake.html")
 
 
 @app.get("/api/config")
@@ -676,7 +688,7 @@ def pipeline_sql():
                                    "SELECT * FROM postgres.dwh.revenue_1m ORDER BY window_start DESC, category;\n"
                                    "SET 'execution.runtime-mode' = 'streaming';\n"},
             "lake": {"view": "-- orders_enriched in Iceberg, through Fluss's $lake view: its snapshots.\n" + snapshots},
-            "iceberg_flink": {"create": "-- Lab 4, Step 18 bonus: Lakekeeper as a Flink catalog of its own.\n" + iceberg_catalog,
+            "iceberg_flink": {"create": "-- Lab 4, Step 18 bonus: Polaris as a Flink catalog of its own.\n" + iceberg_catalog,
                               "view": "-- Lab 4, Step 18 bonus: time travel, read by Flink straight from Iceberg.\n" + time_travel},
             "union": {"view": "-- The union read: Iceberg's history plus Fluss's fresh rows, next to Iceberg alone.\n" + union_view},
         },
@@ -822,16 +834,9 @@ def probe_worker():
 
 threading.Thread(target=probe_worker, daemon=True, name="pipeline-probe").start()
 
-lake_prefix = None
-
-
 def lake_table():
-    """orders_enriched's Iceberg table metadata from Lakekeeper, or None if it has none."""
-    global lake_prefix
-    if lake_prefix is None:
-        cfg = requests.get(f"{LAKEKEEPER}/catalog/v1/config", params={"warehouse": "lakehouse"}, timeout=10).json()
-        lake_prefix = (cfg.get("overrides") or {}).get("prefix") or (cfg.get("defaults") or {}).get("prefix")
-    r = requests.get(f"{LAKEKEEPER}/catalog/v1/{lake_prefix}/namespaces/orders/tables/orders_enriched", timeout=10)
+    """orders_enriched's Iceberg table metadata from Polaris, or None if it has none."""
+    r = polaris("GET", lake_path(LAKE_WAREHOUSE, "namespaces/orders/tables/orders_enriched"))
     return r.json().get("metadata") if r.ok else None
 
 
@@ -839,7 +844,9 @@ def lake_table():
 # A ListObjectsV2 call signed with AWS Signature V4 by hand, so the editor needs no S3
 # library. Path-style, as MinIO serves it.
 
-def s3_get(path, params):
+def s3_request(path, params=None):
+    """One GET against MinIO, signed with AWS Signature V4. Returns the response."""
+    params = params or {}
     now = datetime.now(timezone.utc)
     amz, day = now.strftime("%Y%m%dT%H%M%SZ"), now.strftime("%Y%m%d")
     host = urlparse(S3_ENDPOINT).netloc
@@ -856,10 +863,14 @@ def s3_get(path, params):
         key = hmac.new(key, part.encode(), hashlib.sha256).digest()
     signature = hmac.new(key, to_sign.encode(), hashlib.sha256).hexdigest()
     auth = f"AWS4-HMAC-SHA256 Credential={S3_ACCESS_KEY}/{scope}, SignedHeaders={signed}, Signature={signature}"
-    r = requests.get(f"{S3_ENDPOINT}{quote(path)}?{query}", timeout=10,
+    r = requests.get(f"{S3_ENDPOINT}{quote(path)}" + (f"?{query}" if query else ""), timeout=30,
                      headers={"Authorization": auth, "x-amz-date": amz, "x-amz-content-sha256": payload})
     r.raise_for_status()
-    return ET.fromstring(r.content)
+    return r
+
+
+def s3_get(path, params):
+    return ET.fromstring(s3_request(path, params).content)
 
 
 def parquet_count(location):
@@ -959,7 +970,7 @@ def pipeline_status(session):
     nodes["tiering"] = {"state": "live" if tjob == "RUNNING" else "starting" if tjob else "ready"}
     nodes["lake"] = {"state": "live" if snapshot else "starting" if tiering_on and tjob == "RUNNING"
                      else "ready" if tiering_on else "inactive"}
-    # Flink reading Iceberg through its own catalog (Lakekeeper registered as `iceberg`).
+    # Flink reading Iceberg through its own catalog (Polaris registered as `iceberg`).
     # firstSnapshot fills the time-travel query's placeholder with a real snapshot id.
     ice = "iceberg" in catalogs
     nodes["iceberg_flink"] = {"exists": ice, "firstSnapshot": first_snapshot,
@@ -1019,6 +1030,232 @@ def job_cancel(jid):
     except (GatewayError, requests.RequestException) as e:
         return json_error(e)
     return jsonify({})
+
+
+# ── Polaris: the Iceberg REST catalog, behind OAuth ──────────────────────────
+#
+# Polaris has no unauthenticated mode: every call carries a bearer token from its token
+# endpoint (OAuth client credentials). The editor keeps one token and fetches a new one
+# when it is about to expire or a call gets 401. The browser never sees it.
+
+polaris_auth = {"token": None, "expires": 0.0}
+polaris_lock = threading.Lock()
+
+
+def polaris_token(refresh=False):
+    with polaris_lock:
+        if refresh or not polaris_auth["token"] or time.time() > polaris_auth["expires"] - 60:
+            client_id, _, secret = POLARIS_CREDENTIAL.partition(":")
+            r = requests.post(f"{POLARIS}/api/catalog/v1/oauth/tokens", timeout=10, data={
+                "grant_type": "client_credentials", "client_id": client_id,
+                "client_secret": secret, "scope": POLARIS_SCOPE})
+            r.raise_for_status()
+            body = r.json()
+            polaris_auth["token"] = body["access_token"]
+            polaris_auth["expires"] = time.time() + int(body.get("expires_in", 3600))
+        return polaris_auth["token"]
+
+
+def polaris(method, path, **kw):
+    """One call to Polaris, `path` from /api/... on. Retries once with a fresh token on 401."""
+    for attempt in (0, 1):
+        headers = {"Authorization": f"Bearer {polaris_token(refresh=attempt == 1)}", **kw.pop("headers", {})}
+        r = requests.request(method, f"{POLARIS}{path}", headers=headers, timeout=15, **kw)
+        if r.status_code != 401:
+            return r
+    return r
+
+
+lake_prefixes = {}
+
+
+def lake_path(warehouse, rest):
+    """The Iceberg REST path of `rest` in `warehouse`. The REST spec has the server name
+    the URL prefix of each warehouse (GET /v1/config); Polaris uses the catalog name."""
+    if warehouse not in lake_prefixes:
+        cfg = polaris("GET", "/api/catalog/v1/config", params={"warehouse": warehouse}).json()
+        lake_prefixes[warehouse] = ((cfg.get("overrides") or {}).get("prefix")
+                                    or (cfg.get("defaults") or {}).get("prefix") or warehouse)
+    return f"/api/catalog/v1/{quote(lake_prefixes[warehouse], safe='')}/{rest}"
+
+
+# ── Lakehouse browser (static/lake.html) ─────────────────────────────────────
+#
+# Read-only: warehouses (Polaris catalogs) > namespaces > tables, and for one table its
+# schema, snapshots, properties and the files each snapshot is made of. Everything but
+# the files comes from the Iceberg REST API. The files are in no REST response: they
+# are listed in the snapshot's manifest list and manifests, Avro files on MinIO, which
+# are read here with fastavro.
+
+NS_SEP = "\x1f"   # how the REST API joins a multi-level namespace in a URL
+FILE_LIMIT = 5000
+FILE_CONTENT = {0: "data", 1: "position deletes", 2: "equality deletes"}
+
+
+def lake_error(r):
+    try:
+        e = r.json().get("error") or {}
+        msg = e.get("message") or r.text
+    except ValueError:
+        msg = r.text
+    return json_error(f"Polaris answered HTTP {r.status_code}: {msg}", r.status_code if r.status_code < 500 else 502)
+
+
+def big_ints_as_text(v):
+    """Snapshot ids are 64-bit and lose digits as JavaScript numbers: send those as text."""
+    if isinstance(v, dict):
+        return {k: big_ints_as_text(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [big_ints_as_text(x) for x in v]
+    if isinstance(v, int) and not isinstance(v, bool) and abs(v) > 2 ** 53:
+        return str(v)
+    return v
+
+
+def ns_url(namespace):
+    return quote(NS_SEP.join(namespace.split(".")), safe="")
+
+
+@app.get("/api/lake/warehouses")
+def lake_warehouses():
+    """The Polaris catalogs, each with where its data lives. The Iceberg REST API has no
+    "list warehouses" call: this is Polaris's management API."""
+    try:
+        r = polaris("GET", "/api/management/v1/catalogs")
+    except requests.RequestException as e:
+        return json_error(f"could not reach Polaris: {e}")
+    if not r.ok:
+        return lake_error(r)
+    out = []
+    for c in r.json().get("catalogs", []):
+        st = c.get("storageConfigInfo") or {}
+        out.append({"name": c["name"], "type": c.get("type"),
+                    "location": (c.get("properties") or {}).get("default-base-location"),
+                    "storage": st.get("storageType"), "endpoint": st.get("endpoint"),
+                    "created": c.get("createTimestamp"), "updated": c.get("lastUpdateTimestamp")})
+    return jsonify({"items": out, "default": LAKE_WAREHOUSE})
+
+
+@app.get("/api/lake/<warehouse>/namespaces")
+def lake_namespaces(warehouse):
+    """The warehouse's namespaces, each with its tables, so the tree needs one call."""
+    try:
+        r = polaris("GET", lake_path(warehouse, "namespaces"))
+        if not r.ok:
+            return lake_error(r)
+        out, todo = [], [ns for ns in r.json().get("namespaces", [])]
+        while todo:
+            ns = todo.pop(0)
+            name = ".".join(ns)
+            t = polaris("GET", lake_path(warehouse, f"namespaces/{ns_url(name)}/tables"))
+            tables = sorted(i["name"] for i in (t.json().get("identifiers", []) if t.ok else []))
+            out.append({"name": name, "tables": tables})
+            kids = polaris("GET", lake_path(warehouse, "namespaces"), params={"parent": NS_SEP.join(ns)})
+            if kids.ok:
+                todo += [k for k in kids.json().get("namespaces", []) if k != ns]
+    except requests.RequestException as e:
+        return json_error(f"could not reach Polaris: {e}")
+    return jsonify({"items": sorted(out, key=lambda n: n["name"])})
+
+
+def load_table(warehouse, namespace, table):
+    return polaris("GET", lake_path(warehouse, f"namespaces/{ns_url(namespace)}/tables/{quote(table, safe='')}"))
+
+
+@app.get("/api/lake/<warehouse>/table")
+def lake_table_meta(warehouse):
+    """loadTable: the table's whole Iceberg metadata, as Polaris serves it."""
+    ns, table = request.args.get("namespace"), request.args.get("table")
+    if not (ns and table):
+        return json_error("namespace and table are required", 400)
+    try:
+        r = load_table(warehouse, ns, table)
+    except requests.RequestException as e:
+        return json_error(f"could not reach Polaris: {e}")
+    if not r.ok:
+        return lake_error(r)
+    body = r.json()
+    return jsonify(big_ints_as_text({"metadataLocation": body.get("metadata-location"),
+                                     "metadata": body.get("metadata"), "config": body.get("config") or {}}))
+
+
+def s3_object(uri):
+    """An s3://bucket/key object's bytes, from MinIO."""
+    loc = urlparse(uri)
+    return s3_request(f"/{loc.netloc}/{loc.path.lstrip('/')}").content
+
+
+def avro_records(uri):
+    return list(fastavro.reader(io.BytesIO(s3_object(uri))))
+
+
+def plain(v):
+    """Avro values for JSON: bytes as hex, nested records as dicts, dates and times as text."""
+    if isinstance(v, dict):
+        return {k: plain(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [plain(x) for x in v]
+    if isinstance(v, (bytes, bytearray)):
+        return v.hex()
+    if isinstance(v, (int, float, str, bool)) or v is None:
+        return v
+    return str(v)
+
+
+@app.get("/api/lake/<warehouse>/files")
+def lake_files(warehouse):
+    """The files that make up one snapshot (default: the current one): every manifest in
+    its manifest list, and every entry in those manifests that is not a delete. "added"
+    files were written by this very snapshot; "existing" ones by an earlier one."""
+    ns, table, snap = (request.args.get(k) for k in ("namespace", "table", "snapshot"))
+    if not (ns and table):
+        return json_error("namespace and table are required", 400)
+    try:
+        r = load_table(warehouse, ns, table)
+        if not r.ok:
+            return lake_error(r)
+        meta = r.json()["metadata"]
+        sid = int(snap) if snap else meta.get("current-snapshot-id")
+        snapshot = next((s for s in meta.get("snapshots") or [] if s["snapshot-id"] == sid), None)
+        if snapshot is None:
+            return jsonify({"snapshot": None, "manifests": [], "files": [], "truncated": False})
+        manifests, files, truncated = [], [], False
+        for m in avro_records(snapshot["manifest-list"]):
+            content = "deletes" if m.get("content") == 1 else "data"
+            manifests.append({
+                "path": m["manifest_path"], "content": content, "length": m.get("manifest_length"),
+                "addedSnapshot": m.get("added_snapshot_id"),
+                "added": m.get("added_files_count", m.get("added_data_files_count")),
+                "existing": m.get("existing_files_count", m.get("existing_data_files_count")),
+                "deleted": m.get("deleted_files_count", m.get("deleted_data_files_count")),
+                "rows": m.get("added_rows_count")})
+            if truncated:
+                continue
+            for e in avro_records(m["manifest_path"]):
+                if e.get("status") == 2:
+                    continue   # removed by this snapshot: not part of it
+                df = e["data_file"]
+                # An entry's status is relative to the manifest it sits in, and fast appends
+                # carry earlier manifests along unchanged: "added" only counts when the
+                # entry was written by this very snapshot. A null snapshot_id is inherited
+                # from the manifest (Iceberg v2).
+                by = e.get("snapshot_id") or m.get("added_snapshot_id")
+                files.append({
+                    "path": df["file_path"], "content": FILE_CONTENT.get(df.get("content", 0), "data"),
+                    "format": df.get("file_format"), "records": df.get("record_count"),
+                    "size": df.get("file_size_in_bytes"), "partition": plain(df.get("partition") or {}),
+                    "status": "added" if e.get("status") == 1 and by == sid else "existing",
+                    "snapshot": by,
+                    "manifest": m["manifest_path"]})
+                if len(files) >= FILE_LIMIT:
+                    truncated = True
+                    break
+    except requests.RequestException as e:
+        return json_error(f"could not read the table's files: {e}")
+    except (ValueError, KeyError) as e:
+        return json_error(f"could not parse the table's manifests: {e}")
+    return jsonify(big_ints_as_text({"snapshot": snapshot, "manifests": manifests, "files": files,
+                                     "truncated": truncated}))
 
 
 @app.get("/api/examples")

@@ -19,9 +19,9 @@ then query the very same table both as a live stream and as a historical Iceberg
 | **Lab homepage** | http://localhost | Links to every tool below, with a live up/down status, and the connection details |
 | **Flink SQL editor** | http://localhost:8084 | Write and run every Flink SQL statement |
 | **Flink Web UI** | http://localhost:8081 | See, inspect and cancel the running jobs |
-| **Redpanda Console** | http://localhost:8082 | Inspect the `orders_log` Kafka topic |
+| **Kafbat UI** | http://localhost:8082 | Inspect the `orders_log` Kafka topic |
 | **CloudBeaver** | http://localhost:8978 | Query the Iceberg tables with **Trino** — no Flink involved |
-| **Lakekeeper** | http://localhost:8181/ui | Browse the Iceberg REST catalog Fluss tiers into |
+| **Lakehouse browser** | http://localhost:8084/lake | Browse the Apache Polaris catalog Fluss tiers into: tables, schema, snapshots and files |
 | **MinIO Console** | http://localhost:9001 (`admin` / `password`) | See the Parquet and metadata files on object storage |
 | **Grafana** | http://localhost:3000 | (optional, Lab 5) a near-real-time order analytics dashboard |
 
@@ -129,7 +129,7 @@ CREATE TABLE IF NOT EXISTS orders_log_kafka (
   'connector'                    = 'kafka',
   'format'                       = 'json',
   'json.ignore-parse-errors'     = 'true',
-  'properties.bootstrap.servers' = 'redpanda:9092',
+  'properties.bootstrap.servers' = 'kafka:9092',
   'properties.group.id'          = 'flink-streaming-lakehouse',
   'scan.startup.mode'            = 'earliest-offset',
   'topic'                        = 'orders_log'
@@ -144,10 +144,10 @@ This table lives in Flink's `source_catalog`, which is **in memory and per sessi
 Flink only holds the definition; there is nothing in Kafka to store it in.
 
 > [!NOTE]
-> Open the **Redpanda Console** → **Topics** → `orders_log` to see the raw JSON messages
-> before they reach Flink.
+> Open **Kafbat UI** → **Topics** → `orders_log` → **Messages** to see the raw JSON
+> messages before they reach Flink.
 
-![The orders_log topic in Redpanda Console: one JSON message per order event, keyed by order_id](docs/screenshots/lab1-redpanda-topic.png)
+![The orders_log topic in Kafbat UI: one JSON message per order event, keyed by order_id](docs/screenshots/lab1-kafka-topic.png)
 
 ### Step 4: Run the source → sink job
 
@@ -408,21 +408,28 @@ actually writes to the lake is a Flink job, and you start it in the next step.
 
 > [!NOTE]
 > Run `SHOW CREATE TABLE fluss.orders.orders_enriched;`. Besides `table.datalake.enabled`,
-> you'll find `table.datalake.format = 'iceberg'` and the Lakekeeper settings — those were
+> you'll find `table.datalake.format = 'iceberg'` and the Polaris settings — those were
 > already there. The Fluss cluster is configured for Iceberg, and copies that
 > configuration into every table when it is created. Enabling tiering on a table created
 > *before* that configuration existed is not possible: it would have to be re-created.
 
 **You should see** `'table.datalake.enabled' = 'true'` among the table's options, next to
-the Iceberg and Lakekeeper settings:
+the Iceberg and Polaris settings:
 
 ![SHOW CREATE TABLE orders_enriched, with tiering enabled](docs/screenshots/lab3-show-create.png)
+
+> [!NOTE]
+> Among them is `table.datalake.iceberg.credential = 'root:s3cr3t'`. Apache Polaris has
+> no anonymous access: every Iceberg REST client logs in with OAuth client credentials
+> and gets a bearer token. Fluss copies the credential into the table, which is how the
+> Flink union read in Lab 4 logs in to Polaris too. These are workshop credentials, like
+> MinIO's `admin` / `password`.
 
 ### Step 12: Start the Datalake Tiering Service
 
 The **Fluss Datalake Tiering Service** is a long-running Flink job, shipped as a JAR by
 the Fluss project. It reads new Fluss data and writes it out as native Iceberg data files
-and snapshots, into the Lakekeeper Iceberg REST catalog, backed by MinIO object storage.
+and snapshots, into the Apache Polaris Iceberg REST catalog, backed by MinIO object storage.
 
 Your instructor has already **deployed** it: the JAR is uploaded to Flink and waiting to
 run. You only have to start it.
@@ -461,19 +468,25 @@ Give the tiering service a minute to complete its first round. Then open
 SHOW TABLES FROM lakehouse.orders;
 ```
 
-You should see `orders_enriched`. Open **Lakekeeper** to browse the same catalog visually
-— the `lakehouse` warehouse, its `orders` namespace, and the table Fluss just tiered — and
-the **MinIO Console** to see the actual files, under
+You should see `orders_enriched`. Open the **Lakehouse browser** to look inside the same
+catalog — the `lakehouse` warehouse, its `orders` namespace, and the table Fluss just
+tiered, with its schema, its snapshots and the files each snapshot is made of. (Polaris
+has no web UI of its own, so the SQL editor brings one: the **Lakehouse** button in its
+header, or **Lake** on a table in its Catalog panel.) Then open the **MinIO Console** to
+see the actual files, under
 `warehouse/lakehouse/orders/orders_enriched/`: `data/` holds Parquet, `metadata/` the
 Iceberg snapshots and manifests.
 
-**You should see** `orders_enriched` in Lakekeeper as an Iceberg v2 table, with a snapshot
-count that grows by one on every tiering commit:
+**You should see** `orders_enriched` as an Iceberg v2 table, with a snapshot count that
+grows by one on every tiering commit. Open **Snapshots** to see one row per commit, and
+**Files** on any of them to list the Parquet files that snapshot reads — the newest
+commit's own files marked *added*:
 
-![Lakekeeper showing lakehouse.orders.orders_enriched](docs/screenshots/lab3-lakekeeper.png)
+![The Lakehouse browser showing lakehouse.orders.orders_enriched and its snapshots](docs/screenshots/lab3-lakehouse.png)
 
-And in MinIO, the Parquet files themselves. There is one `__bucket=N` folder per Fluss
-bucket, and a few new files in each on every commit:
+And in MinIO, the Parquet files themselves, in `data/`: a few new files on every commit,
+one per Fluss bucket that had new rows. (The **Lakehouse browser** links each file to its
+folder here.)
 
 ![The Parquet files of orders_enriched in the MinIO Console](docs/screenshots/lab3-minio-files.png)
 
@@ -546,7 +559,7 @@ see them again from Trino in the next step.
 > Streaming reads are union reads too. `SELECT * FROM fluss.orders.orders_enriched;`
 > starts from the rows in Iceberg and carries on with live rows from Fluss. Expect a
 > pause before the first rows, typically 20 to 60 seconds, where Step 10 was almost
-> instant. Flink plans the Iceberg side first (it asks Lakekeeper for the snapshot and
+> instant. Flink plans the Iceberg side first (it asks Polaris for the snapshot and
 > lists its Parquet files). The query isn't stuck: leave it running.
 
 ### Step 16: Query the same table from Trino
@@ -558,7 +571,7 @@ SELECT * FROM lakehouse.orders.orders_enriched LIMIT 20;
 ```
 
 This is the same data — but Trino has no idea Fluss or Flink exist. It reads plain
-Iceberg Parquet files and manifests through the Lakekeeper REST catalog. That also means
+Iceberg Parquet files and manifests through the Polaris REST catalog. That also means
 it sees only the Iceberg side: run
 
 ```sql
@@ -567,9 +580,9 @@ FROM lakehouse.orders.orders_enriched;
 ```
 
 and you get the `$lake` numbers from Step 15 (or newer ones, if a tiering commit has
-landed since), never the union read's. Note the three
-columns at the end that Fluss added on the way in — `__bucket`, `__offset` and
-`__timestamp` — recording exactly where each row came from in Fluss.
+landed since), never the union read's. The Iceberg table has exactly the columns of the
+Fluss table: Fluss 1.0 keeps its bookkeeping (which bucket and offset each commit reached)
+in each snapshot's summary, not in extra columns.
 
 **You should see** the Iceberg rows in CloudBeaver's result grid, through the
 **Trino — Lakehouse** connection:
@@ -645,7 +658,7 @@ after the table's first snapshot, so a longer interval fails on a freshly tiered
 > [!TIP]
 > Flink can read Iceberg directly too, with no Fluss in the path. The *Bonus: Iceberg's
 > own catalog in Flink* and *Bonus: time travel through the Iceberg catalog* examples in
-> the editor register Lakekeeper as a second Flink catalog and run this same query with a
+> the editor register Polaris as a second Flink catalog and run this same query with a
 > `/*+ OPTIONS('snapshot-id' = '...') */` hint.
 
 ---
