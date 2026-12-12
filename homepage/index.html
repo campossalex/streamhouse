@@ -190,7 +190,7 @@
     <figure class="arch">
       <div class="scroll">
       <svg viewBox="0 0 1390 480" role="img"
-           aria-label="Architecture in five columns: data sources (Kafka orders_log, PostgreSQL shop.product_catalog) feed Fluss tables through Flink jobs; product-enrichment joins them into orders_enriched; the Flink tiering service commits it to the lakehouse (Iceberg tables in Lakekeeper, Parquet on MinIO) and a windowed Flink job writes revenue_1m to the data warehouse (PostgreSQL dwh); consumers: Trino, Flink on Iceberg, Flink union reads, Grafana.">
+           aria-label="Architecture in five columns: data sources (Kafka orders_log, PostgreSQL shop.product_catalog) feed Fluss tables through Flink jobs; product-enrichment joins them into orders_enriched; the Flink tiering service commits it to the lakehouse (Iceberg tables in Apache Polaris, Parquet on MinIO) and a windowed Flink job writes revenue_1m to the data warehouse (PostgreSQL dwh); consumers: Trino, Flink on Iceberg, Flink union reads, Grafana.">
       <defs>
         <marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker>
         <marker id="head-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head-ok" d="M0,0 L10,5 L0,10 z"/></marker>
@@ -307,7 +307,7 @@
       <g class="node" data-node="lake">
         <rect class="box" x="962" y="60" width="160" height="52" rx="6"/>
         <use class="icon" href="#i-iceberg" x="968" y="76" width="20" height="20"/>
-        <text class="title" x="1053" y="82" text-anchor="middle">Lakekeeper</text>
+        <text class="title" x="1053" y="82" text-anchor="middle">Polaris</text>
         <text class="sub" x="1053" y="100" text-anchor="middle">orders_enriched</text>
       </g>
       <g class="node" data-node="minio">
@@ -413,7 +413,7 @@
         <div class="meta"><span class="status">checking</span><span class="addr"></span></div>
       </div>
       <div class="card" data-port="8082">
-        <div class="top"><a data-port="8082" data-path="/topics/orders_log" href="#">Kafka Console</a><span class="lab">Lab 1</span></div>
+        <div class="top"><a data-port="8082" data-path="/ui/clusters/streamhouse/all-topics/orders_log/messages" href="#">Kafbat UI (Kafka)</a><span class="lab">Lab 1</span></div>
         <p>Browse the raw JSON order events on the Kafka topic <code>orders_log</code>.</p>
         <div class="meta"><span class="status">checking</span><span class="addr"></span></div>
       </div>
@@ -428,9 +428,9 @@
         <p>Query the tiered Iceberg tables with Trino — no Flink or Fluss involved.</p>
         <div class="meta"><span class="status">checking</span><span class="addr"></span></div>
       </div>
-      <div class="card" data-port="8181">
-        <div class="top"><a data-port="8181" data-path="/ui" href="#">Lakekeeper</a><span class="lab">Lab 3</span></div>
-        <p>Browse the Iceberg REST catalog: the warehouse, namespaces and tables.</p>
+      <div class="card" data-port="8084">
+        <div class="top"><a data-port="8084" data-path="/lake" href="#">Lakehouse browser</a><span class="lab">Lab 3</span></div>
+        <p>Browse the Apache Polaris catalog: tables, schema, snapshots and the files of each snapshot.</p>
         <div class="meta"><span class="status">checking</span><span class="addr"></span></div>
       </div>
       <div class="card" data-port="9001">
@@ -463,11 +463,11 @@
       <table>
         <thead><tr><th>Endpoint</th><th>From your machine</th><th>Inside the lab network (in SQL)</th><th>Credentials</th></tr></thead>
         <tbody>
-          <tr><td>Kafka</td><td><code class="host" data-port="19092"></code></td><td><code>redpanda:9092</code></td><td>—</td></tr>
+          <tr><td>Kafka</td><td><code class="host" data-port="19092"></code></td><td><code>kafka:9092</code></td><td>—</td></tr>
           <tr><td>Fluss coordinator</td><td><code class="host" data-port="9123"></code></td><td><code>coordinator-server:9123</code></td><td>—</td></tr>
           <tr><td>PostgreSQL <code>shop</code> (source)</td><td><code class="host" data-port="5432"></code></td><td><code>postgres:5432</code></td><td><code>shop_user</code> / <code>admin1</code> · CDC: <code>cdc_user</code> / <code>admin1</code></td></tr>
           <tr><td>PostgreSQL <code>dwh</code> (warehouse)</td><td><code class="host" data-port="5433"></code></td><td><code>postgres-dwh:5432</code></td><td><code>dwh_user</code> / <code>admin1</code></td></tr>
-          <tr><td>Iceberg REST catalog</td><td><code class="host" data-port="8181" data-suffix="/catalog"></code></td><td><code>http://lakekeeper:8181/catalog</code></td><td>warehouse <code>lakehouse</code></td></tr>
+          <tr><td>Iceberg REST catalog (Polaris)</td><td><code class="host" data-port="8181" data-suffix="/api/catalog"></code></td><td><code>http://polaris:8181/api/catalog</code></td><td>warehouse <code>lakehouse</code> · OAuth <code>root</code> / <code>s3cr3t</code>, scope <code>PRINCIPAL_ROLE:ALL</code></td></tr>
           <tr><td>MinIO S3 API</td><td><code class="host" data-port="9000"></code></td><td><code>http://minio:9000</code></td><td><code>admin</code> / <code>password</code></td></tr>
           <tr><td>Flink SQL Gateway (REST)</td><td><code class="host" data-port="8083"></code></td><td><code>http://sql-gateway:8083</code></td><td>—</td></tr>
         </tbody>
@@ -546,7 +546,7 @@ const PRODUCT_COLS = t => [
 ];
 const TABLES = {
   kafka: {
-    name: "orders_log", kind: "Kafka topic · Redpanda · 3 partitions",
+    name: "orders_log", kind: "Kafka topic · Apache Kafka · 3 partitions",
     about: "The raw event stream. One JSON message each time an order changes status, produced by the order-gen container, 5–20 events a second.",
     colsTitle: "Message fields (JSON)", cols: ORDER_COLS,
     facts: [

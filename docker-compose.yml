@@ -9,7 +9,7 @@ name: streaming-lakehouse-oss
 #                                   fluss.orders.orders_enriched
 #                                                │  tiering service (a Flink job)
 #                                                ▼
-#                       Iceberg on MinIO, catalogued by Lakekeeper ─► Trino / CloudBeaver
+#                       Iceberg on MinIO, catalogued by Polaris ─► Trino / CloudBeaver
 #
 # Prerequisites:
 #   ./scripts/download-jars.sh once, to populate ./lib/
@@ -21,13 +21,13 @@ name: streaming-lakehouse-oss
 #   8083  — Flink SQL Gateway (REST)
 #   8084  — Web SQL editor (Flink SQL in the browser, in front of the SQL Gateway)
 #   9123  — Fluss coordinator
-#   8082  — Redpanda Console
-#   19092 — Redpanda Kafka (external listener; redpanda:9092 inside the network)
+#   8082  — Kafbat UI (the Kafka console)
+#   19092 — Apache Kafka (external listener; kafka:9092 inside the network)
 #   5432  — PostgreSQL `shop` (product_catalog, the CDC source)
 #   5433  — PostgreSQL `dwh` (revenue_1m, the data warehouse)
 #   9000  — MinIO S3 API
 #   9001  — MinIO Console (see the Parquet and metadata files Fluss tiers)
-#   8181  — Lakekeeper (Iceberg REST catalog + its web UI at /ui)
+#   8181  — Apache Polaris (Iceberg REST catalog at /api/catalog; OAuth root:s3cr3t)
 #   8080  — Trino
 #   8978  — CloudBeaver (SQL workbench, pre-wired to Trino)
 #   3000  — Grafana
@@ -73,7 +73,7 @@ x-fluss-properties: &fluss-properties |
   # The Iceberg lake below still lives on MinIO — Iceberg's S3FileIO takes static keys.
   remote.data.dir: /fluss/remote-data
 
-  # Datalake tiering to Iceberg, through the Lakekeeper REST catalog.
+  # Datalake tiering to Iceberg, through the Polaris REST catalog.
   #
   # datalake.format is copied into each table's properties at CREATE TABLE time, and
   # fixes the table's bucketing to match Iceberg's. A table created before this was set
@@ -83,8 +83,15 @@ x-fluss-properties: &fluss-properties |
   # reach the Flink union read through the table properties. Keep all three in sync.
   datalake.format: iceberg
   datalake.iceberg.type: rest
-  datalake.iceberg.uri: http://lakekeeper:8181/catalog
+  datalake.iceberg.uri: http://polaris:8181/api/catalog
   datalake.iceberg.warehouse: lakehouse
+  # Polaris's OAuth client credentials: the Iceberg REST client trades them for a bearer
+  # token itself. They are copied into each table's properties along with the rest, which
+  # is how the Flink union read logs in to Polaris too. (Fluss strips only option names
+  # containing "password", "secret" or "key" before handing those properties to clients.)
+  datalake.iceberg.credential: root:s3cr3t
+  datalake.iceberg.scope: PRINCIPAL_ROLE:ALL
+  datalake.iceberg.oauth2-server-uri: http://polaris:8181/api/catalog/v1/oauth/tokens
   datalake.iceberg.io-impl: org.apache.iceberg.aws.s3.S3FileIO
   datalake.iceberg.s3.endpoint: http://minio:9000
   datalake.iceberg.s3.access-key-id: admin
@@ -155,7 +162,7 @@ services:
     depends_on:
       zookeeper:
         condition: service_healthy
-      lakekeeper-warehouse:
+      polaris-setup:
         condition: service_completed_successfully
       fluss-remote-init:
         condition: service_completed_successfully
@@ -218,8 +225,8 @@ services:
   # ── Object storage + the Iceberg REST catalog ────────────────────────────────
   #
   # The `pgsty/minio` community fork (upstream MinIO no longer publishes pullable images,
-  # and its later consoles dropped the object browser), and Lakekeeper with its metadata
-  # in its own PostgreSQL.
+  # and its later consoles dropped the object browser), and Apache Polaris with its
+  # metadata in its own PostgreSQL.
 
   minio:
     image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
@@ -262,101 +269,94 @@ services:
     image: postgres:17
     hostname: catalog-db
     environment:
-      POSTGRES_USER: lakekeeper
-      POSTGRES_PASSWORD: lakekeeper
-      POSTGRES_DB: lakekeeper
+      POSTGRES_USER: polaris
+      POSTGRES_PASSWORD: polaris
+      POSTGRES_DB: polaris
       TZ: UTC
     volumes:
       - catalog-db-data:/var/lib/postgresql/data
+      - ./polaris/catalog-db-init.sql:/docker-entrypoint-initdb.d/01_polaris.sql:ro
     networks:
       - lakehouse-net
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U lakekeeper -d lakekeeper"]
+      test: ["CMD-SHELL", "pg_isready -U polaris -d polaris"]
       interval: 5s
       timeout: 5s
       retries: 20
       start_period: 10s
 
-  # Schema migrations run as their own one-shot container: `serve` does not migrate.
-  lakekeeper-migrate:
-    image: quay.io/lakekeeper/catalog:v0.13.5
+  # Creates Polaris's tables in catalog-db (in polaris_schema, which catalog-db's init
+  # script creates) and the realm POLARIS with its root principal, root:s3cr3t, the
+  # client credentials every engine below logs in with. Idempotent: a second run leaves
+  # a bootstrapped realm as it is, so `up` stays repeatable.
+  polaris-bootstrap:
+    image: apache/polaris-admin-tool:1.9.1
     restart: "no"
-    command: ["migrate"]
-    environment: &lakekeeper-env
-      LAKEKEEPER__PG_ENCRYPTION_KEY: workshop-key-not-secure
-      LAKEKEEPER__PG_DATABASE_URL_READ: postgresql://lakekeeper:lakekeeper@catalog-db:5432/lakekeeper
-      LAKEKEEPER__PG_DATABASE_URL_WRITE: postgresql://lakekeeper:lakekeeper@catalog-db:5432/lakekeeper
-      RUST_LOG: info
+    environment: &polaris-db-env
+      POLARIS_PERSISTENCE_TYPE: relational-jdbc
+      POLARIS_PERSISTENCE_RELATIONAL_JDBC_DATABASE_TYPE: postgresql
+      QUARKUS_DATASOURCE_JDBC_URL: jdbc:postgresql://catalog-db:5432/polaris
+      QUARKUS_DATASOURCE_USERNAME: polaris
+      QUARKUS_DATASOURCE_PASSWORD: polaris
+    command: ["bootstrap", "--realm=POLARIS", "--credential=POLARIS,root,s3cr3t"]
     depends_on:
       catalog-db:
         condition: service_healthy
     networks:
       - lakehouse-net
 
-  lakekeeper:
-    image: quay.io/lakekeeper/catalog:v0.13.5
-    hostname: lakekeeper
-    command: ["serve"]
-    environment: *lakekeeper-env
+  # Apache Polaris: the Iceberg REST catalog at http://polaris:8181/api/catalog.
+  #
+  # Polaris has no unauthenticated mode. Every Iceberg REST call carries an OAuth bearer
+  # token, which each client (Fluss, the tiering job, Flink, Trino, the SQL editor) gets
+  # by itself from Polaris's own token endpoint with the root client credentials
+  # root:s3cr3t, scope PRINCIPAL_ROLE:ALL. Workshop credentials, like MinIO's.
+  #
+  # The AWS_* keys are what Polaris itself writes table metadata to MinIO with. The
+  # catalog is created with stsUnavailable=true (polaris/setup.sh), so Polaris vends no
+  # credentials: like Trino, Fluss and Flink, every engine brings its own static keys.
+  polaris:
+    image: apache/polaris:1.9.1
+    hostname: polaris
+    environment:
+      <<: *polaris-db-env
+      POLARIS_REALM_CONTEXT_REALMS: POLARIS
+      QUARKUS_OTEL_SDK_DISABLED: "true"
+      AWS_ACCESS_KEY_ID: admin
+      AWS_SECRET_ACCESS_KEY: password
+      AWS_REGION: us-east-1
+      TZ: UTC
+      # The checks that refuse to call a server "ready" with a dev token broker key or
+      # bootstrap credentials — the right call for production, not for a workshop laptop.
+      polaris.readiness.ignore-severe-issues: "true"
     ports:
       - "8181:8181"
     depends_on:
-      lakekeeper-migrate:
+      polaris-bootstrap:
+        condition: service_completed_successfully
+      minio-init:
         condition: service_completed_successfully
     networks:
       - lakehouse-net
     healthcheck:
-      test: ["CMD", "/home/nonroot/lakekeeper", "healthcheck"]
+      test: ["CMD", "curl", "-f", "http://localhost:8182/q/health"]
       interval: 5s
-      timeout: 10s
-      retries: 20
-      start_period: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
 
-  # A fresh Lakekeeper refuses every API call until someone accepts the terms of use,
-  # and has no warehouse until one is created. A second run gets a 4xx for each, which
-  # is harmless: curl exits 0 without -f, so the dependency chain still completes.
-  lakekeeper-bootstrap:
+  # The `lakehouse` catalog — the mapping from catalog to s3://warehouse/lakehouse on
+  # MinIO — and the grant that lets the root principal create and write tables in it.
+  # Idempotent: a second run gets 409 for the catalog and re-applies the grant.
+  polaris-setup:
     image: curlimages/curl:8.11.1
     restart: "no"
+    entrypoint: ["/bin/sh", "/polaris/setup.sh"]
     depends_on:
-      lakekeeper:
+      polaris:
         condition: service_healthy
-    command:
-      - -sS
-      - -X
-      - POST
-      - http://lakekeeper:8181/management/v1/bootstrap
-      - -H
-      - "Content-Type: application/json"
-      - --data
-      - '{"accept-terms-of-use": true}'
-    networks:
-      - lakehouse-net
-
-  # The `lakehouse` warehouse: the mapping from catalog to s3://warehouse on MinIO.
-  # sts-enabled and remote-signing-enabled are both false on purpose. Remote signing
-  # makes Iceberg's S3FileIO instantiate S3V4RestSignerClient, which fails inside
-  # fluss-lake-iceberg (its shaded Jackson does not match iceberg-aws's) with a
-  # VerifyError at the first tiering commit.
-  lakekeeper-warehouse:
-    image: curlimages/curl:8.11.1
-    restart: "no"
-    depends_on:
-      lakekeeper-bootstrap:
-        condition: service_completed_successfully
-      minio-init:
-        condition: service_completed_successfully
     volumes:
-      - ./lakekeeper/create-warehouse.json:/tmp/create-warehouse.json:ro
-    command:
-      - -sS
-      - -X
-      - POST
-      - http://lakekeeper:8181/management/v1/warehouse
-      - -H
-      - "Content-Type: application/json"
-      - --data
-      - "@/tmp/create-warehouse.json"
+      - ./polaris:/polaris:ro
     networks:
       - lakehouse-net
 
@@ -372,7 +372,7 @@ services:
     volumes:
       - ./trino/catalog/lakehouse.properties:/etc/trino/catalog/lakehouse.properties:ro
     depends_on:
-      lakekeeper-warehouse:
+      polaris-setup:
         condition: service_completed_successfully
     networks:
       - lakehouse-net
@@ -412,57 +412,80 @@ services:
     networks:
       - lakehouse-net
 
-  # ── Redpanda (Kafka-compatible broker) ───────────────────────────────────────
+  # ── Apache Kafka + Kafbat UI ─────────────────────────────────────────────────
+  # One Apache Kafka 4 node in KRaft mode: broker and controller in one process, no
+  # ZooKeeper. Two client listeners: kafka:9092 inside the compose network, and
+  # localhost:19092 from the host.
+  #
+  # Every KAFKA_* setting is spelled out: as soon as one is set, the image drops its
+  # built-in single-node defaults. The internal topics (consumer offsets, transactions,
+  # share groups) default to replication factor 3, which one broker cannot satisfy, so
+  # consumer groups would hang without the replication-factor 1 lines.
 
-  redpanda:
-    image: redpandadata/redpanda:v24.3.7
-    hostname: redpanda
-    command:
-      - redpanda
-      - start
-      - --node-id=0
-      - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
-      - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:19092
-      - --rpc-addr=redpanda:33145
-      - --advertise-rpc-addr=redpanda:33145
-      - --smp=1
-      - --memory=1G
-      - --mode=dev-container
-      - --default-log-level=warn
+  kafka:
+    image: apache/kafka:4.4.0
+    hostname: kafka
+    environment:
+      CLUSTER_ID: streamhouse-kafka-01
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:9092,EXTERNAL://0.0.0.0:19092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:19092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_HEAP_OPTS: -Xmx512m -Xms512m
+      TZ: UTC
     ports:
       - "19092:19092"
     networks:
       - lakehouse-net
     healthcheck:
-      test: ["CMD", "rpk", "cluster", "info"]
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server kafka:9092 >/dev/null 2>&1"]
       interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 20s
+      timeout: 10s
+      retries: 12
+      start_period: 15s
 
-  redpanda-init:
-    image: redpandadata/redpanda:v24.3.7
+  kafka-init:
+    image: apache/kafka:4.4.0
+    restart: "no"
     depends_on:
-      redpanda:
+      kafka:
         condition: service_healthy
     entrypoint:
       - /bin/sh
       - -c
       - >
-        (rpk topic create orders_log --brokers redpanda:9092 --partitions 3 || true)
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists
+        --topic orders_log --partitions 3 --replication-factor 1
         && echo 'Kafka topic orders_log ready.'
     networks:
       - lakehouse-net
 
-  redpanda-console:
-    image: redpandadata/console:v2.7.2
-    hostname: redpanda-console
+  # Kafbat UI: topics, messages, consumer groups and broker configs, in the browser.
+  # Container port 8080, published on 8082.
+  kafka-ui:
+    image: kafbat/kafka-ui:v1.5.1
+    hostname: kafka-ui
     environment:
-      KAFKA_BROKERS: redpanda:9092
+      KAFKA_CLUSTERS_0_NAME: streamhouse
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      DYNAMIC_CONFIG_ENABLED: "false"
+      TZ: UTC
     ports:
       - "8082:8080"
     depends_on:
-      redpanda:
+      kafka:
         condition: service_healthy
     networks:
       - lakehouse-net
@@ -779,7 +802,7 @@ services:
       TZ: UTC
       PYTHONUNBUFFERED: "1"
     depends_on:
-      redpanda-init:
+      kafka-init:
         condition: service_completed_successfully
     volumes:
       - ./datagen:/app:ro

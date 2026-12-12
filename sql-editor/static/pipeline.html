@@ -435,7 +435,7 @@
       <g class="node" data-node="lake">
         <rect class="box" x="962" y="60" width="160" height="52" rx="6"/>
         <use class="icon" href="#i-iceberg" x="968" y="76" width="20" height="20"/>
-        <text class="title" x="1053" y="82" text-anchor="middle">Lakekeeper</text>
+        <text class="title" x="1053" y="82" text-anchor="middle">Polaris</text>
         <text class="sub" x="1053" y="100" text-anchor="middle">orders_enriched</text>
       </g>
       <g class="node" data-node="minio">
@@ -494,7 +494,7 @@
         <li><b>Create</b> <code>orders_log</code> and the Kafka source, then <b>Deploy</b> <code>kafka-to-fluss</code>. <span class="lab">Lab 1 · Steps 1–4</span></li>
         <li><b>Create</b> <code>product_lookup</code> and the PostgreSQL source, then <b>Deploy</b> <code>pgcdc-to-fluss</code>. <span class="lab">Lab 2 · Steps 6–8</span></li>
         <li><b>Create</b> <code>orders_enriched</code>, then <b>Deploy</b> <code>product-enrichment</code>. <span class="lab">Lab 2 · Steps 9–10</span></li>
-        <li><b>Enable</b> tiering on <code>orders_enriched</code>, then <b>Start</b> the tiering service; Lakekeeper turns green after the first commit. <span class="lab">Lab 3 · Steps 11–12</span></li>
+        <li><b>Enable</b> tiering on <code>orders_enriched</code>, then <b>Start</b> the tiering service; Polaris turns green after the first commit. <span class="lab">Lab 3 · Steps 11–12</span></li>
         <li><b>View data</b> on <b>Union read</b>: Iceberg alone next to Iceberg + Fluss. <span class="lab">Lab 4 · Step 15</span></li>
       <li>On <b>Flink · Iceberg</b>: <b>Create</b> the iceberg catalog, then <b>View data</b> to time-travel to the first snapshot, Flink reading Iceberg with no Fluss in the path. <span class="lab">Lab 4 · Step 18 bonus</span></li>
       <li><b>Deploy</b> <code>revenue-analytics-sink</code> and open Grafana. <span class="lab">Lab 5 · Steps 19–20</span></li>
@@ -583,9 +583,9 @@ const WORKSHOP = [
   ["Environment home", "Every tool, its status, the connection details", 80, "/", { glyph: "home" }],
   ["Flink SQL editor", "Write and run Flink SQL; the Catalog browser", 8084, "/", { glyph: "code" }],
   ["Flink Web UI", "Running jobs, checkpoints, exceptions", 8081, "/", { mark: "flink" }],
-  ["Redpanda Console", "The Kafka topic orders_log and its messages", 8082, "/topics/orders_log", { mark: "kafka" }],
+  ["Kafbat UI", "The Kafka topic orders_log and its messages", 8082, "/ui/clusters/streamhouse/all-topics/orders_log/messages", { mark: "kafka" }],
   ["CloudBeaver", "SQL on Trino (the lakehouse) and PostgreSQL (shop, dwh)", 8978, "/", { glyph: "db" }],
-  ["Lakekeeper", "The Iceberg REST catalog: warehouse, namespaces, tables", 8181, "/ui", { mark: "iceberg" }],
+  ["Lakehouse browser", "The Polaris catalog: tables, schema, snapshots, files", 8084, "/lake", { mark: "iceberg" }],
   ["MinIO Console", "The Parquet and metadata files on object storage", 9001, "/", { mark: "minio" }],
   ["Trino Web UI", "Queries Trino is running or has run", 8080, "/", { mark: "trino" }],
   ["Grafana", "The Order Analytics dashboard (Lab 5)", 3000, "/d/streaming-lakehouse-orders", { mark: "grafana" }],
@@ -621,7 +621,8 @@ let guideOn = MODE === "guided", guideStep = null;
 // [x, y, width, label, action, target]. Actions: view / create (a box), deploy (an
 // arrow), enable / start (tiering), open (a link to another UI).
 const PILLS = [
-  [158, 32, 22, "", "open", "redpanda"],              [158, 172, 22, "", "open", "cloudbeaver"],   // icon buttons
+  [158, 32, 22, "", "open", "kafka_ui"],              [158, 172, 22, "", "open", "cloudbeaver"],   // icon buttons
+  [1098, 30, 22, "", "open", "lakehouse"],
   [26, 116, 72, "Create", "create", "kafka"],           [104, 116, 72, "View data", "view", "kafka"],
   [26, 256, 72, "Create", "create", "product_catalog"], [104, 256, 72, "View data", "view", "product_catalog"],
   [290, 110, 72, "Create", "create", "orders_log"],     [368, 110, 72, "View data", "view", "orders_log"],
@@ -642,7 +643,9 @@ const PILLS = [
 ];
 const LINKS = { minio: [9001, "/"], trino: [8978, "/"], grafana: [3000, "/d/streaming-lakehouse-orders"],
                 // the sources themselves: the Kafka topic, and PostgreSQL through CloudBeaver's connection
-                redpanda: [8082, "/topics/orders_log"], cloudbeaver: [8978, "/"] };
+                kafka_ui: [8082, "/ui/clusters/streamhouse/all-topics/orders_log/messages"], cloudbeaver: [8978, "/"],
+                // the Iceberg table, in the editor's own Lakehouse browser (Polaris has no UI)
+                lakehouse: [8084, "/lake?table=orders.orders_enriched"] };
 const SVGNS = "http://www.w3.org/2000/svg";
 
 function drawPills() {
@@ -653,12 +656,14 @@ function drawPills() {
     p.dataset.action = action; p.dataset.target = target;
     p.innerHTML = `<rect x="${x}" y="${y}" width="${w}" height="20" rx="10"/><text x="${x + w / 2}" y="${y + 14}" text-anchor="middle"></text>`;
     p.querySelector("text").textContent = label;
-    const where = { redpanda: "the orders_log topic in Redpanda Console", cloudbeaver: "product_catalog in CloudBeaver (PostgreSQL — shop)" };
+    const where = { kafka_ui: "the orders_log topic in Kafbat UI", cloudbeaver: "product_catalog in CloudBeaver (PostgreSQL — shop)",
+                    lakehouse: "orders_enriched in the Lakehouse browser: schema, snapshots, files" };
+    const tip = { lakehouse: "Open in the Lakehouse browser" };
     if (where[target]) {   // View source: a round icon button, a magnifying glass, with a tooltip
       p.querySelector("text").remove();
       p.insertAdjacentHTML("beforeend", `<circle class="glyph" cx="${x + 10}" cy="${y + 9}" r="4.2"/><path class="glyph" d="M${x + 13.1} ${y + 12.1} L${x + 16} ${y + 15}"/>`);
-      const t = document.createElementNS(SVGNS, "title"); t.textContent = "View source"; p.prepend(t);
-      p.setAttribute("aria-label", "View source: " + where[target]); p.classList.add("src");
+      const t = document.createElementNS(SVGNS, "title"); t.textContent = tip[target] || "View source"; p.prepend(t);
+      p.setAttribute("aria-label", (tip[target] || "View source") + ": " + where[target]); p.classList.add("src");
     }
     const go = () => { if (!p.classList.contains("off") || action === "view" || action === "deploy") onPill(action, target); };
     p.addEventListener("click", go);
@@ -799,8 +804,8 @@ const ABOUT = {
   product_lookup: "A Fluss primary-key table: one row per product, kept in sync with PostgreSQL by pgcdc-to-fluss.",
   orders_enriched: "A Fluss Log table of order events enriched with product details. The table that is tiered to Iceberg.",
   revenue_1m: "The data warehouse: a PostgreSQL server of its own (postgres-dwh, database dwh), separate from the shop's. revenue_1m is pre-created there and reached through the postgres JDBC catalog as dwh_user, which sees only the warehouse. revenue-analytics-sink upserts one row per 1-minute window and category; Grafana reads it.",
-  lake: "orders_enriched as an Iceberg table, catalogued by Lakekeeper: one snapshot per tiering commit, read through Fluss's $lake view.",
-  iceberg_flink_create: "Registers Lakekeeper — the Iceberg REST catalog — in Flink as the catalog iceberg, so Flink reads the Iceberg tables directly, with no Fluss in the path. It is kept by the CatalogStore, like fluss and postgres: it survives a new session. The SHOW TABLES after it lists what Lakekeeper holds; it fails until tiering has created the orders namespace.",
+  lake: "orders_enriched as an Iceberg table, catalogued by Apache Polaris: one snapshot per tiering commit, read through Fluss's $lake view. The magnifying glass opens it in the Lakehouse browser: schema, snapshots and the files of each snapshot.",
+  iceberg_flink_create: "Registers Polaris — the Iceberg REST catalog — in Flink as the catalog iceberg, logging in with OAuth client credentials, so Flink reads the Iceberg tables directly, with no Fluss in the path. It is kept by the CatalogStore, like fluss and postgres: it survives a new session. The SHOW TABLES after it lists what Polaris holds; it fails until tiering has created the orders namespace.",
   iceberg_flink: "Flink reading orders_enriched straight from Iceberg, through the iceberg catalog: no Fluss in the path. Iceberg keeps every snapshot, so the query can travel back to one with an OPTIONS('snapshot-id') hint. The oldest snapshot's id is filled in for you.",
   union: "A Flink query of orders_enriched that reads both tiers as one table: the history already in Iceberg, then the fresh rows still only in Fluss. Compare it with Iceberg alone ($lake): the union read has more rows and a newer latest_event.",
   tiering: "The Fluss Datalake Tiering Service: one Flink job that commits every opted-in Fluss table to Iceberg. It is uploaded and ready; start it here.",
@@ -862,7 +867,7 @@ function openDialog(action, target) {
               : target === "kafka" ? "Kafka · orders_log topic"
               : target === "product_catalog" ? "PostgreSQL · product_catalog"
               : target === "revenue_1m" ? "PostgreSQL · revenue_1m" : `fluss.orders.${target}`;
-  $("actTitle").textContent = action === "create" && target === "iceberg_flink" ? "Create · the iceberg catalog (Lakekeeper)"
+  $("actTitle").textContent = action === "create" && target === "iceberg_flink" ? "Create · the iceberg catalog (Polaris)"
     : (action === "view" ? "View data · " : action === "create" ? "Create · " : action === "deploy" ? "Deploy · " : "") + title;
   $("actKind").textContent = action === "deploy" ? "FLINK JOB" : action === "enable" ? "ALTER TABLE" : NODE_KIND[target] || "";
   $("actAbout").textContent = ABOUT[aboutKey(action, target)] || "";
@@ -1298,10 +1303,10 @@ const GUIDE = [
     look: "The “opt in” arrow lights up. Nothing is copied until the tiering service runs.",
     done: s => s.edges.tiering.state === "running" },
   { a: "start", t: "tiering", li: 3, lab: "Lab 3 · Step 12", title: "Start the tiering service",
-    what: "One Flink job, shipped as a JAR, that serves every opted-in table: it writes their new data as Parquet files on MinIO and commits an Iceberg snapshot through Lakekeeper, once per checkpoint.",
-    look: "The service box turns green; Lakekeeper and MinIO follow after the first commit.",
+    what: "One Flink job, shipped as a JAR, that serves every opted-in table: it writes their new data as Parquet files on MinIO and commits an Iceberg snapshot through Polaris, once per checkpoint.",
+    look: "The service box turns green; Polaris and MinIO follow after the first commit.",
     done: s => s.tiering?.job?.state === "RUNNING",
-    until: s => s.nodes.lake.state === "live", wait: "Lakekeeper turns green after the first commit — about a minute (one checkpoint, every 30 s, plus the write)." },
+    until: s => s.nodes.lake.state === "live", wait: "Polaris turns green after the first commit — about a minute (one checkpoint, every 30 s, plus the write)." },
   { a: "view", t: "lake", li: 3, lab: "Lab 3", title: "See the Iceberg snapshots",
     what: "Lists orders_enriched's Iceberg snapshots through Fluss's <b>$lake</b> view: one per tiering commit.",
     look: "A new snapshot appears about every 30 s while the service runs." },
@@ -1309,7 +1314,7 @@ const GUIDE = [
     what: "Two counts side by side: Iceberg alone (<b>$lake</b>), and the table as Flink reads it by default — Iceberg's history <b>plus</b> the rows still only in Fluss.",
     look: "The union read has more events and a newer latest_event: Fluss fills the gap since the last commit." },
   { a: "create", t: "iceberg_flink", li: 5, lab: "Lab 4 · Step 18 bonus", title: "Register Iceberg as a Flink catalog",
-    what: "Registers Lakekeeper in Flink as the catalog <b>iceberg</b>: Flink can read the Iceberg tables directly, with no Fluss in the path.",
+    what: "Registers Polaris in Flink as the catalog <b>iceberg</b>: Flink can read the Iceberg tables directly, with no Fluss in the path.",
     look: "The Flink · Iceberg box turns solid.",
     done: s => s.nodes.iceberg_flink.exists },
   { a: "view", t: "iceberg_flink", li: 5, lab: "Lab 4 · Step 18 bonus", title: "Time travel to the first snapshot",
@@ -1342,7 +1347,7 @@ const NODE_TIP = {
   trino: ["Trino", "A SQL engine reading the lakehouse catalog: the Iceberg tables, with no Flink or Fluss involved. Open it through CloudBeaver."],
   grafana: ["Grafana", "The Order Analytics dashboard, reading revenue_1m from the data warehouse."],
   tiering: ["Tiering service", ABOUT.tiering],
-  lake: ["Lakekeeper · Iceberg", ABOUT.lake],
+  lake: ["Polaris · Iceberg", ABOUT.lake],
   commits: ["Commits", "Each checkpoint, the tiering service writes the new rows as Parquet and commits them as an Iceberg snapshot."],
   tiering_edge: ["Opt in", ABOUT.enable],
 };
@@ -1535,7 +1540,7 @@ catalogInit({
   onToggle: () => { placeSteps(); atFit ? fit() : applyView(); },   // the stage got narrower or wider
   // The Job Catalog tab: each job links to its page in the Flink Web UI (running or completed).
   jobs: { link: j => `${location.protocol}//${host}:8081/#/job/${j.active ? "running" : "completed"}/${j.jid}/overview` },
-  foot: "Tables: click for columns, double-click to copy the name; <b>Info</b> / <b>DDL</b> show the structure. Jobs: <b>Flink UI</b> opens the job in the Flink Web UI.",
+  foot: "Tables: click for columns, double-click to copy the name; <b>Info</b> / <b>DDL</b> show the structure, <b>Lake</b> its Iceberg snapshots and files. Jobs: <b>Flink UI</b> opens the job in the Flink Web UI.",
 });
 $("structInsert").textContent = "Copy name";
 $("structInsert").title = "Copy the table's name, to paste into a pop-up's SQL";

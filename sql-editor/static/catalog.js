@@ -81,6 +81,7 @@ const qualified = path => path.map(quoteId).join(".");
 const catalogOpen = new Set();   // expanded paths ("fluss", "fluss/orders", ...), kept across refreshes
 const LEVELS = ["catalog", "database", "table"];
 const KIND = { catalog: "CAT", database: "DB", table: "TBL" };
+const LAKE_CATALOGS = ["iceberg", "fluss"];
 
 function catalogQuery(path) {
   const q = new URLSearchParams();
@@ -122,11 +123,16 @@ function catalogNode(path) {
   if (level === "table") {
     const actions = document.createElement("span"); actions.className = "actions";
     actions.innerHTML = `<button type="button" data-act="info" title="Show the table's structure">Info</button><button type="button" data-act="ddl" title="Run SHOW CREATE TABLE">DDL</button>`;
+    // Tables that can live in the lake: every table of the `iceberg` catalog (Polaris), and
+    // the Fluss tables, which tiering copies into the namespace of the same name.
+    if (LAKE_CATALOGS.includes(path[0]))
+      actions.insertAdjacentHTML("beforeend", `<button type="button" data-act="lake" title="Open in the Lakehouse browser: its Iceberg schema, snapshots and files (once tiered)">Lake</button>`);
     actions.onclick = e => {
       e.stopPropagation();
       const act = e.target.dataset.act;
       if (act === "info") openStructure(path);
       if (act === "ddl") catalogHooks.ddl(path);
+      if (act === "lake") window.open(`/lake?table=${encodeURIComponent(path[1] + "." + path[2])}`, "_blank", "noopener");
     };
     row.append(actions);
     row.ondblclick = e => { e.preventDefault(); catalogHooks.insert(qualified(path)); };

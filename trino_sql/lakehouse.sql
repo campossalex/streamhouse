@@ -7,7 +7,7 @@
 --
 --   docker compose exec trino trino --catalog lakehouse --schema orders
 --
--- Trino knows nothing about Fluss or Flink: it reads Iceberg metadata from Lakekeeper
+-- Trino knows nothing about Fluss or Flink: it reads Iceberg metadata from Polaris
 -- and Parquet files from MinIO. The tables appear here only once the tiering service is
 -- running AND a table has been ALTERed to 'table.datalake.enabled' = 'true'.
 -- =====================================================================

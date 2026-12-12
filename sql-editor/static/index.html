@@ -31,6 +31,10 @@
   header { display: flex; align-items: center; gap: 12px; padding: 10px 16px;
            border-bottom: 1px solid var(--border); background: var(--panel); flex-wrap: wrap; }
   header h1 { font-size: 16px; margin: 0; }
+  #lakeLink { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 6px;
+              border: 1px solid var(--border); color: var(--fg); text-decoration: none; }
+  #lakeLink:hover, #lakeLink:focus-visible { border-color: var(--accent); color: var(--accent); }
+  #lakeLink .icon { width: 16px; height: 16px; flex: none; }
   /* Shrinks with an ellipsis rather than wrapping the header onto a second row. */
   #status { color: var(--muted); font-size: 13px; flex: 1 1 120px; min-width: 0;
             white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -188,6 +192,10 @@
     fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/>
     <path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3"/></svg>Catalog</button>
+  <a id="lakeLink" href="/lake" target="_blank" rel="noopener"
+     title="Lakehouse browser: the Iceberg tables in Polaris, with their schema, snapshots and files"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"
+    fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M2 18c2 0 2-1.5 4-1.5S8 18 10 18s2-1.5 4-1.5 2 1.5 4 1.5 2-1.5 4-1.5"/><path d="M5 13l7-9 7 9z"/></svg>Lakehouse</a>
   <h1>Flink SQL Editor</h1>
   <span id="status">connecting…</span>
   <span class="spacer"></span>
@@ -620,7 +628,7 @@ catalogInit({
   storeKey: "catalog",
   insert: t => { editor.replaceSelection(t); editor.focus(); },
   ddl: path => runScript(`SHOW CREATE TABLE ${qualified(path)};`),
-  foot: "Click a table for its columns; double-click it to insert its name. <b>Info</b> shows its structure; <b>DDL</b> runs <code>SHOW CREATE TABLE</code>.",
+  foot: "Click a table for its columns; double-click it to insert its name. <b>Info</b> shows its structure; <b>DDL</b> runs <code>SHOW CREATE TABLE</code>; <b>Lake</b> opens its Iceberg copy in the Lakehouse browser.",
 });
 
 Promise.all([api("/api/examples"), api("/api/config")]).then(([list, cfg]) => {

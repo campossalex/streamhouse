@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lakehouse · Polaris</title>
+<link rel="stylesheet" href="/static/common.css">
+<script>
+  // Same theme key as the SQL editor, so the two pages always match.
+  try {
+    const t = localStorage.getItem("sqlEditor.theme");
+    if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+  } catch {}
+  const $ = id => document.getElementById(id);
+</script>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--fg); display: flex; flex-direction: column;
+         overflow: hidden; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  a { color: var(--accent); }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; flex: none;
+           border-bottom: 1px solid var(--border); background: var(--panel); flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0; }
+  header .sub { color: var(--muted); font-size: 13px; }
+  header .spacer { flex: 1; }
+  header nav a { font-size: 13px; text-decoration: none; padding: 6px 10px; border-radius: 6px;
+                 border: 1px solid var(--border); color: var(--fg); }
+  header nav a:hover { border-color: var(--accent); color: var(--accent); }
+  button, select { font: inherit; padding: 6px 10px; border-radius: 6px; cursor: pointer;
+                   border: 1px solid var(--border); background: var(--panel); color: var(--fg); }
+  #theme { width: 32px; height: 32px; padding: 0; font-size: 16px; line-height: 1; }
+  #layout { flex: 1; min-height: 0; display: flex; }
+
+  /* The tree: warehouse > namespace > table */
+  aside { flex: none; width: 280px; background: var(--panel); border-right: 1px solid var(--border);
+          display: flex; flex-direction: column; min-height: 0; }
+  aside .head { display: flex; align-items: center; padding: 8px 8px 8px 14px; gap: 6px;
+                border-bottom: 1px solid var(--border); font-weight: 600; }
+  aside .head .spacer { flex: 1; }
+  aside .head button { width: 28px; height: 28px; padding: 0; color: var(--muted); }
+  #tree { flex: 1; overflow: auto; list-style: none; margin: 0; padding: 6px 0; font-size: 13px; }
+  #tree ul { list-style: none; margin: 0; padding-left: 14px; }
+  .tn { display: flex; align-items: center; gap: 6px; padding: 4px 8px 4px 10px; margin: 0 4px;
+        border-radius: 4px; cursor: pointer; white-space: nowrap; }
+  .tn:hover { background: var(--stmt-bg); }
+  .tn.sel { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .tn .kind { flex: none; font: 600 9.5px/1 var(--mono); padding: 3px 4px; border-radius: 3px;
+              min-width: 26px; text-align: center; border: 1px solid var(--border); color: var(--muted); }
+  .tn.wh .kind { color: var(--kw); border-color: color-mix(in srgb, var(--kw) 40%, transparent); }
+  .tn.ns .kind { color: var(--num); border-color: color-mix(in srgb, var(--num) 40%, transparent); }
+  .tn.tb .kind { color: var(--type); border-color: color-mix(in srgb, var(--type) 40%, transparent); }
+  .tn .name { font-family: var(--mono); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; }
+  .tn.wh { cursor: default; }
+  .tmsg { color: var(--muted); padding: 4px 18px; font-size: 12.5px; }
+  .tmsg.err { color: var(--err); white-space: normal; }
+  aside .foot { margin: 0; padding: 10px 14px; font-size: 12px; color: var(--muted);
+                border-top: 1px solid var(--border); }
+
+  main { flex: 1; min-width: 0; overflow: auto; padding: 16px 20px 24px; }
+  .empty { color: var(--muted); margin-top: 40px; text-align: center; }
+  .err-box { background: var(--err-bg); color: var(--err); padding: 10px 12px; border-radius: 6px;
+             white-space: pre-wrap; font-size: 13px; }
+  h2 { margin: 0 0 2px; font: 600 18px/1.3 var(--mono); }
+  .loc { color: var(--muted); font: 12px var(--mono); word-break: break-all; }
+  .facts { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 14px; }
+  .fact { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; }
+  .fact small { display: block; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+  .fact b { font: 600 13px var(--mono); }
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin-bottom: 12px; }
+  .tabs button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none;
+                 color: var(--muted); padding: 8px 12px; }
+  .tabs button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); font-weight: 600; }
+  .bar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; font-size: 13px; }
+  .bar .muted { color: var(--muted); }
+  table { border-collapse: collapse; width: 100%; background: var(--panel); font-size: 12.5px;
+          border: 1px solid var(--border); border-radius: 6px; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { font-size: 11.5px; color: var(--muted); font-weight: 600; background: var(--stmt-bg); white-space: nowrap; }
+  td.mono, td .mono { font-family: var(--mono); }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr.current td { background: color-mix(in srgb, var(--ok) 8%, transparent); }
+  tr:last-child td { border-bottom: none; }
+  .pill { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 9px;
+          border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
+  .pill.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
+  .pill.acc { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
+  .linkbtn { font-size: 12px; padding: 2px 8px; }
+  .req { color: var(--accent); font-weight: 600; }
+  details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin: 14px 0 6px; }
+  .path { word-break: break-all; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Lakehouse</h1>
+  <span class="sub">Iceberg tables in the Apache Polaris catalog</span>
+  <span class="spacer"></span>
+  <nav>
+    <a href="/" title="Back to the Flink SQL editor">SQL editor</a>
+    <a href="/pipeline" title="The interactive pipeline">Pipeline</a>
+  </nav>
+  <button id="theme" type="button"></button>
+</header>
+<div id="layout">
+  <aside aria-label="Warehouses, namespaces and tables">
+    <div class="head">Catalog<span class="spacer"></span>
+      <button type="button" id="refresh" title="Refresh" aria-label="Refresh the tree">↻</button></div>
+    <ul id="tree" role="tree"></ul>
+    <p class="foot">Read from Polaris over the Iceberg REST API (OAuth). Files are read from
+      each snapshot's manifests on MinIO.</p>
+  </aside>
+  <main id="main"><p class="empty">Pick a table on the left.</p></main>
+</div>
+<script>
+const host = location.hostname;
+const MINIO_CONSOLE = `${location.protocol}//${host}:9001`;
+const params = new URLSearchParams(location.search);
+let cur = { warehouse: params.get("warehouse"), namespace: null, table: null, tab: params.get("tab") || "overview",
+            snapshot: params.get("snapshot") };
+{ const t = params.get("table"); if (t) { const i = t.lastIndexOf("."); cur.namespace = t.slice(0, i); cur.table = t.slice(i + 1); } }
+let meta = null;   // the selected table's metadata
+
+// ── Theme: same toggle and storage as the SQL editor ──
+const darkQuery = matchMedia("(prefers-color-scheme: dark)");
+const isDark = () => (document.documentElement.dataset.theme || (darkQuery.matches ? "dark" : "light")) === "dark";
+function paintTheme() { const b = $("theme"); b.textContent = isDark() ? "☀" : "☾"; b.title = `Switch to ${isDark() ? "light" : "dark"} mode`; }
+$("theme").onclick = () => { const t = isDark() ? "light" : "dark"; document.documentElement.dataset.theme = t;
+  try { localStorage.setItem("sqlEditor.theme", t); } catch {} paintTheme(); };
+paintTheme();
+
+async function get(path) {
+  const r = await fetch(path); const d = await r.json();
+  if (!r.ok) throw new Error(d.error || r.statusText);
+  return d;
+}
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const fmtTime = ms => ms ? new Date(ms).toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC") : "—";
+const fmtNum = n => n == null ? "—" : Number(n).toLocaleString("en-US");
+function fmtBytes(n) { if (n == null) return "—"; const u = ["B", "KB", "MB", "GB"]; let i = 0; n = Number(n);
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; } return (i ? n.toFixed(1) : n) + " " + u[i]; }
+function ago(ms) { const s = Math.round((Date.now() - ms) / 1000);
+  return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s / 60)}m ago` : s < 86400 ? `${Math.round(s / 3600)}h ago` : `${Math.round(s / 86400)}d ago`; }
+// A file inside the table's location, shown relative to it.
+const rel = p => meta && p.startsWith(meta.location + "/") ? p.slice(meta.location.length + 1) : p;
+function minioLink(s3uri) {   // the folder holding an object, in the MinIO console's object browser
+  const u = new URL(s3uri.replace(/^s3a?:/, "http:"));
+  const dir = u.pathname.slice(1).replace(/[^/]*$/, "");
+  return `${MINIO_CONSOLE}/browser/${u.host}/${encodeURIComponent(dir)}`;
+}
+
+function syncUrl() {
+  const q = new URLSearchParams();
+  if (cur.warehouse) q.set("warehouse", cur.warehouse);
+  if (cur.table) q.set("table", `${cur.namespace}.${cur.table}`);
+  if (cur.table && cur.tab !== "overview") q.set("tab", cur.tab);
+  if (cur.tab === "files" && cur.snapshot) q.set("snapshot", cur.snapshot);
+  history.replaceState(null, "", "/lake" + (q.toString() ? "?" + q : ""));
+}
+
+// ── The tree ──
+async function loadTree() {
+  const tree = $("tree");
+  tree.innerHTML = `<li class="tmsg">loading…</li>`;
+  let whs;
+  try { whs = await get("/api/lake/warehouses"); }
+  catch (e) { tree.innerHTML = `<li class="tmsg err">${esc(e.message)}</li>`; return; }
+  cur.warehouse = cur.warehouse || whs.default || whs.items[0]?.name;
+  tree.replaceChildren();
+  for (const wh of whs.items) {
+    const li = document.createElement("li");
+    li.innerHTML = `<div class="tn wh" title="${esc(wh.location || "")}"><span class="kind">WH</span><span class="name">${esc(wh.name)}</span></div><ul><li class="tmsg">loading…</li></ul>`;
+    tree.append(li);
+    const ul = li.querySelector("ul");
+    try {
+      const { items } = await get(`/api/lake/${encodeURIComponent(wh.name)}/namespaces`);
+      ul.replaceChildren();
+      if (!items.length) ul.innerHTML = `<li class="tmsg">no namespaces yet — tiering creates <code>orders</code> on its first table</li>`;
+      for (const ns of items) {
+        const nli = document.createElement("li");
+        nli.innerHTML = `<div class="tn ns"><span class="kind">NS</span><span class="name">${esc(ns.name)}</span></div><ul></ul>`;
+        const tul = nli.querySelector("ul");
+        if (!ns.tables.length) tul.innerHTML = `<li class="tmsg">no tables</li>`;
+        for (const t of ns.tables) {
+          const tli = document.createElement("li");
+          tli.innerHTML = `<div class="tn tb" tabindex="0" data-key="${esc(wh.name + "/" + ns.name + "/" + t)}"><span class="kind">TBL</span><span class="name">${esc(t)}</span></div>`;
+          const node = tli.firstChild;
+          const open = () => selectTable(wh.name, ns.name, t);
+          node.onclick = open;
+          node.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } };
+          tul.append(tli);
+        }
+        ul.append(nli);
+      }
+    } catch (e) { ul.innerHTML = `<li class="tmsg err">${esc(e.message)}</li>`; }
+  }
+  markSelected();
+}
+function markSelected() {
+  for (const n of document.querySelectorAll(".tn.tb"))
+    n.classList.toggle("sel", n.dataset.key === `${cur.warehouse}/${cur.namespace}/${cur.table}`);
+}
+
+// ── One table ──
+async function selectTable(warehouse, namespace, table, tab) {
+  Object.assign(cur, { warehouse, namespace, table, tab: tab || (cur.table === table ? cur.tab : "overview") });
+  if (cur.tab !== "files") cur.snapshot = null;
+  markSelected(); syncUrl();
+  const main = $("main");
+  main.innerHTML = `<div class="waiting shown"><span class="spinner"></span><span class="msg">Loading ${esc(namespace)}.${esc(table)} from Polaris…</span></div>`;
+  try {
+    const q = new URLSearchParams({ namespace, table });
+    meta = (await get(`/api/lake/${encodeURIComponent(warehouse)}/table?${q}`)).metadata;
+  } catch (e) {
+    main.innerHTML = `<h2>${esc(namespace)}.${esc(table)}</h2><p class="err-box">${esc(e.message)}</p>
+      <p class="empty">A Fluss table shows up here once it is opted in to tiering
+      (<code>'table.datalake.enabled' = 'true'</code>) and the tiering service has created it.</p>`;
+    return;
+  }
+  renderTable();
+}
+
+const TABS = [["overview", "Overview"], ["schema", "Schema"], ["snapshots", "Snapshots"], ["files", "Files"], ["properties", "Properties"]];
+function renderTable() {
+  const m = meta, snaps = m.snapshots || [];
+  const current = snaps.find(s => s["snapshot-id"] === m["current-snapshot-id"]);
+  const sum = current?.summary || {};
+  const schema = (m.schemas || []).find(s => s["schema-id"] === m["current-schema-id"]) || {};
+  const spec = (m["partition-specs"] || []).find(s => s["spec-id"] === m["default-spec-id"]) || { fields: [] };
+  $("main").innerHTML = `
+    <h2>${esc(cur.namespace)}.${esc(cur.table)}</h2>
+    <div class="loc">${esc(m.location)}</div>
+    <div class="facts">
+      <div class="fact"><small>Rows</small><b>${fmtNum(sum["total-records"])}</b></div>
+      <div class="fact"><small>Data files</small><b>${fmtNum(sum["total-data-files"])}</b></div>
+      <div class="fact"><small>Size</small><b>${fmtBytes(sum["total-files-size"])}</b></div>
+      <div class="fact"><small>Snapshots</small><b>${snaps.length}</b></div>
+      <div class="fact"><small>Columns</small><b>${(schema.fields || []).length}</b></div>
+      <div class="fact"><small>Partitioning</small><b>${spec.fields.length ? esc(spec.fields.map(f => `${f.transform}(${f.name})`).join(", ")) : "none"}</b></div>
+      <div class="fact"><small>Format</small><b>Iceberg v${m["format-version"]}</b></div>
+      <div class="fact"><small>Last commit</small><b title="${esc(fmtTime(m["last-updated-ms"]))}">${m["last-updated-ms"] ? ago(m["last-updated-ms"]) : "—"}</b></div>
+    </div>
+    <div class="tabs" role="tablist">${TABS.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="${k === cur.tab}">${l}</button>`).join("")}</div>
+    <div id="tabBody"></div>`;
+  for (const b of document.querySelectorAll(".tabs button")) b.onclick = () => showTab(b.dataset.tab);
+  showTab(cur.tab);
+}
+
+function showTab(tab, snapshot) {
+  cur.tab = tab;
+  if (snapshot !== undefined) cur.snapshot = snapshot;
+  for (const b of document.querySelectorAll(".tabs button")) b.setAttribute("aria-selected", b.dataset.tab === tab);
+  syncUrl();
+  const body = $("tabBody");
+  ({ overview: tabOverview, schema: tabSchema, snapshots: tabSnapshots, files: tabFiles, properties: tabProperties }[tab] || tabOverview)(body);
+}
+
+function tabOverview(body) {
+  const m = meta, snaps = [...(m.snapshots || [])].sort((a, b) => b["timestamp-ms"] - a["timestamp-ms"]);
+  body.innerHTML = `
+    <table>
+      <tr><th>Table UUID</th><td class="mono">${esc(m["table-uuid"])}</td></tr>
+      <tr><th>Current snapshot</th><td class="mono">${esc(m["current-snapshot-id"] ?? "none yet")}</td></tr>
+      <tr><th>Current schema</th><td class="mono">schema ${esc(m["current-schema-id"])} of ${(m.schemas || []).length}</td></tr>
+      <tr><th>Last sequence number</th><td class="mono">${esc(m["last-sequence-number"])}</td></tr>
+      <tr><th>Branches and tags</th><td class="mono">${Object.entries(m.refs || {}).map(([k, v]) => `${esc(k)} (${esc(v.type)}) → ${esc(v["snapshot-id"])}`).join("<br>") || "—"}</td></tr>
+      <tr><th>Metadata files</th><td class="mono">${(m["metadata-log"] || []).length + 1} versions of metadata.json</td></tr>
+    </table>
+    <details open><summary>Latest commits</summary>
+    ${snapshotTable(snaps.slice(0, 5))}</details>`;
+  wireSnapshotButtons(body);
+}
+
+function tabSchema(body) {
+  const m = meta;
+  const schemas = [...(m.schemas || [])].sort((a, b) => b["schema-id"] - a["schema-id"]);
+  const sel = cur.schemaId ?? m["current-schema-id"];
+  const s = schemas.find(x => x["schema-id"] === sel) || schemas[0] || { fields: [] };
+  const ids = new Set(s["identifier-field-ids"] || []);
+  const type = t => typeof t === "string" ? t : t.type === "list" ? `list<${type(t.element)}>` : t.type === "map" ? `map<${type(t.key)}, ${type(t.value)}>` : t.type;
+  body.innerHTML = `
+    <div class="bar">
+      ${schemas.length > 1 ? `<label>Schema version <select id="schemaSel">${schemas.map(x => `<option value="${x["schema-id"]}" ${x["schema-id"] === s["schema-id"] ? "selected" : ""}>${x["schema-id"]}${x["schema-id"] === m["current-schema-id"] ? " (current)" : ""}</option>`).join("")}</select></label>`
+                           : `<span class="muted">One schema version (id ${esc(s["schema-id"])}).</span>`}
+    </div>
+    <table><thead><tr><th class="num">ID</th><th>Column</th><th>Type</th><th>Required</th><th>Doc</th></tr></thead><tbody>
+    ${(s.fields || []).map(f => `<tr><td class="num">${f.id}</td><td class="mono">${esc(f.name)}${ids.has(f.id) ? ' <span class="pill acc" title="identifier field">key</span>' : ""}</td>
+      <td class="mono">${esc(type(f.type))}</td><td>${f.required ? '<span class="req">required</span>' : "optional"}</td><td>${esc(f.doc || "")}</td></tr>`).join("")}
+    </tbody></table>`;
+  const ss = $("schemaSel");
+  if (ss) ss.onchange = () => { cur.schemaId = Number(ss.value); tabSchema(body); };
+}
+
+function snapshotTable(snaps) {
+  if (!snaps.length) return `<p class="muted">No snapshots yet: the tiering service commits one per checkpoint (every 30 s) once it has data.</p>`;
+  const cid = meta["current-snapshot-id"];
+  return `<table><thead><tr><th>Snapshot</th><th>Committed</th><th>Operation</th><th class="num">+ Rows</th><th class="num">+ Files</th><th class="num">Total rows</th><th class="num">Total files</th><th>Parent</th><th></th></tr></thead><tbody>
+    ${snaps.map(s => { const u = s.summary || {}; return `<tr class="${s["snapshot-id"] === cid ? "current" : ""}">
+      <td class="mono">${esc(s["snapshot-id"])}${s["snapshot-id"] === cid ? ' <span class="pill ok">current</span>' : ""}</td>
+      <td title="${esc(fmtTime(s["timestamp-ms"]))}">${esc(fmtTime(s["timestamp-ms"]))}</td>
+      <td>${esc(u.operation || "")}</td>
+      <td class="num">${fmtNum(u["added-records"])}</td><td class="num">${fmtNum(u["added-data-files"])}</td>
+      <td class="num">${fmtNum(u["total-records"])}</td><td class="num">${fmtNum(u["total-data-files"])}</td>
+      <td class="mono">${esc(s["parent-snapshot-id"] ?? "—")}</td>
+      <td><button type="button" class="linkbtn" data-files="${esc(s["snapshot-id"])}">Files</button></td></tr>`; }).join("")}
+    </tbody></table>`;
+}
+function wireSnapshotButtons(body) {
+  for (const b of body.querySelectorAll("[data-files]")) b.onclick = () => showTab("files", b.dataset.files);
+}
+
+function tabSnapshots(body) {
+  const snaps = [...(meta.snapshots || [])].sort((a, b) => b["timestamp-ms"] - a["timestamp-ms"]);
+  body.innerHTML = `<div class="bar"><span class="muted">${snaps.length} snapshots, newest first. Each one is a tiering commit; query any of them with time travel:
+    <code>FOR VERSION AS OF &lt;id&gt;</code> in Trino, or the <code>snapshot-id</code> option in Flink.</span></div>${snapshotTable(snaps)}`;
+  wireSnapshotButtons(body);
+}
+
+async function tabFiles(body) {
+  const snaps = [...(meta.snapshots || [])].sort((a, b) => b["timestamp-ms"] - a["timestamp-ms"]);
+  if (!snaps.length) { body.innerHTML = `<p class="muted">No snapshots yet, so no files.</p>`; return; }
+  const sid = cur.snapshot || String(meta["current-snapshot-id"]);
+  body.innerHTML = `<div class="bar"><label>Snapshot <select id="snapSel">${snaps.map(s =>
+      `<option value="${s["snapshot-id"]}" ${String(s["snapshot-id"]) === sid ? "selected" : ""}>${s["snapshot-id"]} · ${fmtTime(s["timestamp-ms"])}${s["snapshot-id"] === meta["current-snapshot-id"] ? " (current)" : ""}</option>`).join("")}</select></label>
+      <span class="muted" id="filesSum"></span></div><div id="filesBody"><div class="waiting shown"><span class="spinner"></span><span class="msg">Reading the snapshot's manifests…</span></div></div>`;
+  $("snapSel").onchange = () => showTab("files", $("snapSel").value);
+  let d;
+  try {
+    const q = new URLSearchParams({ namespace: cur.namespace, table: cur.table, snapshot: sid });
+    d = await get(`/api/lake/${encodeURIComponent(cur.warehouse)}/files?${q}`);
+  } catch (e) { $("filesBody").innerHTML = `<p class="err-box">${esc(e.message)}</p>`; return; }
+  if (cur.tab !== "files" || $("snapSel")?.value !== sid) return;   // the user moved on
+  const files = d.files, added = files.filter(f => f.status === "added").length;
+  const rows = files.reduce((a, f) => a + (f.content === "data" ? f.records || 0 : 0), 0);
+  const size = files.reduce((a, f) => a + (f.size || 0), 0);
+  $("filesSum").textContent = `${files.length} files${d.truncated ? " (first " + files.length + ")" : ""} · ${fmtNum(rows)} rows · ${fmtBytes(size)} · ${added} added by this snapshot · ${d.manifests.length} manifests`;
+  const part = p => { const e = Object.entries(p || {}); return e.length ? e.map(([k, v]) => `${k}=${v}`).join(", ") : "—"; };
+  $("filesBody").innerHTML = `
+    <table><thead><tr><th>File</th><th>Content</th><th>Format</th><th class="num">Records</th><th class="num">Size</th><th>Partition</th><th>In this snapshot</th><th>Added by</th></tr></thead><tbody>
+    ${files.map(f => `<tr><td class="mono path"><a href="${esc(minioLink(f.path))}" target="_blank" rel="noopener" title="${esc(f.path)} — open its folder in the MinIO console">${esc(rel(f.path))}</a></td>
+      <td>${esc(f.content)}</td><td>${esc(f.format)}</td><td class="num">${fmtNum(f.records)}</td><td class="num">${fmtBytes(f.size)}</td>
+      <td class="mono">${esc(part(f.partition))}</td>
+      <td>${f.status === "added" ? '<span class="pill ok">added</span>' : '<span class="pill">existing</span>'}</td>
+      <td class="mono">${esc(f.snapshot ?? "—")}</td></tr>`).join("") || `<tr><td colspan="8" class="muted">No files.</td></tr>`}
+    </tbody></table>
+    <details><summary>Manifests (${d.manifests.length}) and the manifest list</summary>
+      <p class="loc">manifest list: ${esc(rel(d.snapshot["manifest-list"]))}</p>
+      <table><thead><tr><th>Manifest</th><th>Content</th><th class="num">Added</th><th class="num">Existing</th><th class="num">Deleted</th><th>Added by</th></tr></thead><tbody>
+      ${d.manifests.map(mf => `<tr><td class="mono path">${esc(rel(mf.path))}</td><td>${esc(mf.content)}</td><td class="num">${fmtNum(mf.added)}</td><td class="num">${fmtNum(mf.existing)}</td><td class="num">${fmtNum(mf.deleted)}</td><td class="mono">${esc(mf.addedSnapshot)}</td></tr>`).join("")}
+      </tbody></table></details>`;
+}
+
+function tabProperties(body) {
+  const p = Object.entries(meta.properties || {}).sort(([a], [b]) => a.localeCompare(b));
+  body.innerHTML = `<table><thead><tr><th>Property</th><th>Value</th></tr></thead><tbody>
+    ${p.map(([k, v]) => `<tr><td class="mono">${esc(k)}</td><td class="mono">${esc(v)}</td></tr>`).join("") || `<tr><td colspan="2" class="muted">No properties.</td></tr>`}
+    </tbody></table>`;
+}
+
+$("refresh").onclick = async () => { await loadTree(); if (cur.table) selectTable(cur.warehouse, cur.namespace, cur.table, cur.tab); };
+loadTree().then(() => {
+  if (cur.table) return selectTable(cur.warehouse, cur.namespace, cur.table, cur.tab);
+  const first = document.querySelector(".tn.tb");   // nothing asked for: open the first table
+  if (first) first.click();
+});
+</script>
+</body>
+</html>

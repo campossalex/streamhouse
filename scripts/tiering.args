@@ -11,8 +11,11 @@
 --fluss.bootstrap.servers coordinator-server:9123
 --datalake.format iceberg
 --datalake.iceberg.type rest
---datalake.iceberg.uri http://lakekeeper:8181/catalog
+--datalake.iceberg.uri http://polaris:8181/api/catalog
 --datalake.iceberg.warehouse lakehouse
+--datalake.iceberg.credential root:s3cr3t
+--datalake.iceberg.scope PRINCIPAL_ROLE:ALL
+--datalake.iceberg.oauth2-server-uri http://polaris:8181/api/catalog/v1/oauth/tokens
 --datalake.iceberg.io-impl org.apache.iceberg.aws.s3.S3FileIO
 --datalake.iceberg.s3.endpoint http://minio:9000
 --datalake.iceberg.s3.access-key-id admin

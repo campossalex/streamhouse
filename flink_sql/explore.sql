@@ -86,13 +86,17 @@ SET 'execution.runtime-mode' = 'streaming';
 
 -- ------------------------------------ Bonus: Iceberg's own catalog in Flink
 -- The lake is plain Iceberg: any engine with a REST catalog client can read it, Flink
--- included, with no Fluss in the path. This registers Lakekeeper as a second catalog.
--- The S3 keys are needed because the warehouse vends no credentials (sts-enabled=false).
+-- included, with no Fluss in the path. This registers Polaris as a second catalog.
+-- Polaris requires OAuth: the client trades credential for a bearer token by itself.
+-- The S3 keys are needed because the catalog vends no credentials (stsUnavailable=true).
 CREATE CATALOG IF NOT EXISTS iceberg WITH (
   'type'                 = 'iceberg',
   'catalog-type'         = 'rest',
-  'uri'                  = 'http://lakekeeper:8181/catalog',
+  'uri'                  = 'http://polaris:8181/api/catalog',
   'warehouse'            = 'lakehouse',
+  'credential'           = 'root:s3cr3t',
+  'scope'                = 'PRINCIPAL_ROLE:ALL',
+  'oauth2-server-uri'    = 'http://polaris:8181/api/catalog/v1/oauth/tokens',
   'io-impl'              = 'org.apache.iceberg.aws.s3.S3FileIO',
   's3.endpoint'          = 'http://minio:9000',
   's3.access-key-id'     = 'admin',
