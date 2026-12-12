@@ -12,10 +12,6 @@ Kafka topic `orders_log`. Each event is an order moving through its lifecycle: `
 ingestion → state → enrichment pipeline, enable Fluss's native tiering to Iceberg, and
 then query the very same table both as a live stream and as a historical Iceberg table.
 
-This is the open-source edition of the Ververica Platform streaming lakehouse workshop.
-The labs and step numbers are the same; what changes is where you type the SQL and how a
-job gets deployed.
-
 ## Your tools
 
 | Tool | URL | What you use it for |
