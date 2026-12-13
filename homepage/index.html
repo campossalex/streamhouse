@@ -184,13 +184,14 @@
 <main>
   <div class="intro">
     <h2>Streaming Lakehouse</h2>
-    <p>Stream order events from Kafka into Apache Fluss, enrich them with product data
-       replicated from PostgreSQL, tier the result into Apache Iceberg, and query the same
-       table live from Flink and historically from Trino.</p>
+    <p>Read order events straight from Kafka, enrich them with product data replicated from
+       PostgreSQL into Apache Fluss, keep each order's current state and full history in Fluss,
+       tier the history into Apache Iceberg, and query the same table live from Flink and
+       historically from Trino.</p>
     <figure class="arch">
       <div class="scroll">
       <svg viewBox="0 0 1390 480" role="img"
-           aria-label="Architecture in five columns: data sources (Kafka orders_log, PostgreSQL shop.product_catalog) feed Fluss tables through Flink jobs; product-enrichment joins them into orders_enriched; the Flink tiering service commits it to the lakehouse (Iceberg tables in Apache Polaris, Parquet on MinIO) and a windowed Flink job writes revenue_1m to the data warehouse (PostgreSQL dwh); consumers: Trino, Flink on Iceberg, Flink union reads, Grafana.">
+           aria-label="Architecture in five columns: data sources (Kafka orders_log, PostgreSQL shop.product_catalog); pgcdc-to-fluss replicates the products into the Fluss table product_lookup; product-enrichment reads Kafka, looks up each product and upserts the order into the Fluss PK table orders; order-history turns its changelog into the Log table orders_history; the Flink tiering service commits it to the lakehouse (Iceberg tables in Apache Polaris, Parquet on MinIO) and a windowed Flink job writes revenue_1m to the data warehouse (PostgreSQL dwh); consumers: Trino, Flink on Iceberg, Flink union reads, Grafana.">
       <defs>
         <marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker>
         <marker id="head-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head-ok" d="M0,0 L10,5 L0,10 z"/></marker>
@@ -221,19 +222,20 @@
       <text class="region-label consumers" x="1198" y="42">CONSUMERS</text>
 
       <!-- Jobs (arrows). data-edge matches /api/pipeline/status. -->
-      <g class="job" data-edge="kafka_to_fluss">
+      <g class="job" data-edge="enrichment">
         <line class="edge" x1="180" y1="82" x2="288" y2="82" marker-end="url(#head)"/>
-        <text class="edge-label" x="239" y="74" text-anchor="middle">kafka-to-fluss</text>
+        <line class="edge" x1="365" y1="198" x2="365" y2="106" marker-end="url(#head)"/>
+        <text class="edge-label" x="239" y="60" text-anchor="middle">product-</text>
+        <text class="edge-label" x="239" y="74" text-anchor="middle">enrichment</text>
+        <text class="edge-label" x="371" y="160">lookup join</text>
       </g>
       <g class="job" data-edge="pgcdc_to_fluss">
         <line class="edge" x1="180" y1="222" x2="288" y2="222" marker-end="url(#head)"/>
         <text class="edge-label" x="239" y="214" text-anchor="middle">pgcdc-to-fluss</text>
       </g>
-      <g class="job" data-edge="enrichment">
-        <polyline class="edge" points="440,82 462,82 462,146 482,146" marker-end="url(#head)"/>
-        <polyline class="edge" points="440,222 462,222 462,158 482,158" marker-end="url(#head)"/>
-        <text class="edge-label" x="564" y="124" text-anchor="middle">product-enrichment</text>
-        <text class="edge-label" x="470" y="214">lookup join</text>
+      <g class="job" data-edge="history">
+        <polyline class="edge" points="440,82 462,82 462,152 482,152" marker-end="url(#head)"/>
+        <text class="edge-label" x="564" y="124" text-anchor="middle">order-history</text>
       </g>
       <g class="job" data-edge="tiering">
         <line class="edge" x1="644" y1="152" x2="728" y2="152" marker-end="url(#head)"/>
@@ -274,11 +276,11 @@
         <text class="title" x="111" y="218" text-anchor="middle">product_catalog</text>
         <text class="sub" x="111" y="236" text-anchor="middle">PostgreSQL table</text>
       </g>
-      <g class="node" data-node="orders_log">
+      <g class="node" data-node="orders">
         <rect class="box" x="290" y="60" width="150" height="44" rx="6"/>
         <image class="icon fluss-mark" href="icons/fluss-outline.svg" x="296" y="70" width="20" height="24"/>
-        <text class="title" x="376" y="79" text-anchor="middle">orders_log</text>
-        <text class="sub" x="376" y="95" text-anchor="middle">Log table</text>
+        <text class="title" x="376" y="79" text-anchor="middle">orders</text>
+        <text class="sub" x="376" y="95" text-anchor="middle">PK table</text>
       </g>
       <g class="node" data-node="product_lookup">
         <rect class="box" x="290" y="200" width="150" height="44" rx="6"/>
@@ -286,10 +288,10 @@
         <text class="title" x="376" y="219" text-anchor="middle">product_lookup</text>
         <text class="sub" x="376" y="235" text-anchor="middle">PK table</text>
       </g>
-      <g class="node" data-node="orders_enriched">
+      <g class="node" data-node="orders_history">
         <rect class="box" x="484" y="130" width="160" height="44" rx="6"/>
         <image class="icon fluss-mark" href="icons/fluss-outline.svg" x="490" y="140" width="20" height="24"/>
-        <text class="title" x="575" y="149" text-anchor="middle">orders_enriched</text>
+        <text class="title" x="575" y="149" text-anchor="middle">orders_history</text>
         <text class="sub" x="575" y="165" text-anchor="middle">Log table</text>
       </g>
       <g class="node" data-node="tiering">
@@ -308,7 +310,7 @@
         <rect class="box" x="962" y="60" width="160" height="52" rx="6"/>
         <use class="icon" href="#i-iceberg" x="968" y="76" width="20" height="20"/>
         <text class="title" x="1053" y="82" text-anchor="middle">Polaris</text>
-        <text class="sub" x="1053" y="100" text-anchor="middle">orders_enriched</text>
+        <text class="sub" x="1053" y="100" text-anchor="middle">orders_history</text>
       </g>
       <g class="node" data-node="minio">
         <rect class="box" x="962" y="192" width="160" height="52" rx="6"/>
@@ -356,7 +358,7 @@
         <rect class="hit" x="20" y="196" width="160" height="52" rx="6"/>
         <g class="badge"><circle cx="180" cy="196" r="8"/><text x="180" y="199.5" text-anchor="middle">i</text></g>
       </g>
-      <g class="tbl" data-table="orders_log" tabindex="0" role="button" aria-haspopup="dialog" aria-label="Show the structure of Fluss table orders_log">
+      <g class="tbl" data-table="orders" tabindex="0" role="button" aria-haspopup="dialog" aria-label="Show the structure of Fluss table orders">
         <rect class="hit" x="290" y="60" width="150" height="44" rx="6"/>
         <g class="badge"><circle cx="440" cy="60" r="8"/><text x="440" y="63.5" text-anchor="middle">i</text></g>
       </g>
@@ -364,7 +366,7 @@
         <rect class="hit" x="290" y="200" width="150" height="44" rx="6"/>
         <g class="badge"><circle cx="440" cy="200" r="8"/><text x="440" y="203.5" text-anchor="middle">i</text></g>
       </g>
-      <g class="tbl" data-table="orders_enriched" tabindex="0" role="button" aria-haspopup="dialog" aria-label="Show the structure of Fluss table orders_enriched">
+      <g class="tbl" data-table="orders_history" tabindex="0" role="button" aria-haspopup="dialog" aria-label="Show the structure of Fluss table orders_history">
         <rect class="hit" x="484" y="130" width="160" height="44" rx="6"/>
         <g class="badge"><circle cx="644" cy="130" r="8"/><text x="644" y="133.5" text-anchor="middle">i</text></g>
       </g>
@@ -375,14 +377,14 @@
       </svg>
       </div>
       <figcaption>
-        Read it left to right. Arrows named after a job (<code>kafka-to-fluss</code>,
-        <code>pgcdc-to-fluss</code>, <code>product-enrichment</code>) are the Flink jobs you deploy; the
+        Read it left to right. Arrows named after a job (<code>pgcdc-to-fluss</code>,
+        <code>product-enrichment</code>, <code>order-history</code>) are the Flink jobs you deploy; the
         <b>Apache Flink</b> column holds the two that feed the right-hand side. The <b>tiering service</b>
         is the only writer to the lake: opt a Fluss table in with <code>table.datalake.enabled</code> and
         it commits that table to Iceberg. <b>Revenue analytics</b> writes 1-minute windows to the
         <b>data warehouse</b>, a separate PostgreSQL (<code>dwh</code>) that Grafana reads. On the right,
         the consumers: Trino and Flink read the Iceberg copy with no Fluss involved, while a Flink
-        <b>union read</b> of <code>orders_enriched</code> combines Iceberg's history with Fluss's freshest rows.
+        <b>union read</b> of <code>orders_history</code> combines Iceberg's history with Fluss's freshest rows.
         Click a table's ⓘ for its columns and how it is used — or build it all from the diagram in the
         <a data-port="8084" data-path="/pipeline" href="#">Pipeline Builder</a>.
       </figcaption>
@@ -458,6 +460,18 @@
   </section>
 
   <section>
+    <h3>Bonus: ask Claude</h3>
+    <div class="grid">
+      <div class="card" data-port="8090">
+        <div class="top"><a data-port="8090" data-path="/mcp" href="#">Fluss MCP server</a><span class="lab">Lab 6</span></div>
+        <p>Connect your own Claude and ask about the orders in plain English. Claude Code:
+           <code>claude mcp add --transport http streamhouse-fluss http://localhost:8090/mcp</code></p>
+        <div class="meta"><span class="status">checking</span><span class="addr"></span></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
     <h3>Connection details</h3>
     <div class="scroll">
       <table>
@@ -465,6 +479,7 @@
         <tbody>
           <tr><td>Kafka</td><td><code class="host" data-port="19092"></code></td><td><code>kafka:9092</code></td><td>—</td></tr>
           <tr><td>Fluss coordinator</td><td><code class="host" data-port="9123"></code></td><td><code>coordinator-server:9123</code></td><td>—</td></tr>
+          <tr><td>Fluss MCP server (Lab 6)</td><td><code class="host" data-port="8090"></code> · path <code>/mcp</code></td><td><code>fluss-mcp:8090</code></td><td>—</td></tr>
           <tr><td>PostgreSQL <code>shop</code> (source)</td><td><code class="host" data-port="5432"></code></td><td><code>postgres:5432</code></td><td><code>shop_user</code> / <code>admin1</code> · CDC: <code>cdc_user</code> / <code>admin1</code></td></tr>
           <tr><td>PostgreSQL <code>dwh</code> (warehouse)</td><td><code class="host" data-port="5433"></code></td><td><code>postgres-dwh:5432</code></td><td><code>dwh_user</code> / <code>admin1</code></td></tr>
           <tr><td>Iceberg REST catalog (Polaris)</td><td><code class="host" data-port="8181" data-suffix="/api/catalog"></code></td><td><code>http://polaris:8181/api/catalog</code></td><td>warehouse <code>lakehouse</code> · OAuth <code>root</code> / <code>s3cr3t</code>, scope <code>PRINCIPAL_ROLE:ALL</code></td></tr>
@@ -544,6 +559,13 @@ const PRODUCT_COLS = t => [
   ["cost", t[5], ""], ["weight_kg", t[6], ""], ["in_stock", "BOOLEAN", ""],
   ["rating", t[7], "3.0 – 5.0"], ["created_at", t[8], ""],
 ];
+const ORDERS_COLS = pk => [
+  ["order_id", "STRING", pk ? "primary key" : "", pk], ["customer_id", "STRING", ""], ["product_id", "STRING", ""],
+  ["product_name", "STRING", "from product_lookup"], ["category", "STRING", "from product_lookup"],
+  ["status", "STRING", pk ? "the latest status" : STATUS], ["amount", "DECIMAL(10, 2)", ""],
+  ["unit_price", "DECIMAL(10, 2)", "from product_lookup"],
+  ["event_time", "TIMESTAMP(3)", pk ? "of the latest status" : "event time; watermark 5 s behind"],
+];
 const TABLES = {
   kafka: {
     name: "orders_log", kind: "Kafka topic · Apache Kafka · 3 partitions",
@@ -554,8 +576,8 @@ const TABLES = {
       ["Read from", "<code>earliest-offset</code>: a new job replays the whole topic"],
       ["Timestamp", "<code>event_time</code> arrives as <code>yyyy-MM-dd HH:mm:ss.SSS</code>, JSON's default SQL timestamp shape"],
       ["Written by", "order-gen"],
-      ["Read by", "<code>kafka-to-fluss</code>"],
-      ["Lab step", "Lab 1, Step 3"],
+      ["Read by", "<code>product-enrichment</code>, straight from the topic: the events are not copied into Fluss"],
+      ["Lab step", "Lab 1, Step 2"],
     ],
     query: "SELECT * FROM orders_log_kafka;",
   },
@@ -568,21 +590,9 @@ const TABLES = {
       ["CDC setup", "<code>wal_level=logical</code>, user <code>cdc_user</code>, slot <code>flink_cdc_lakehouse_slot</code>, publication <code>all_tables_pub</code>, <code>REPLICA IDENTITY FULL</code>"],
       ["Flink table", "<code>product_catalog_cdc</code> (<code>postgres-cdc</code> connector): a snapshot, then the change stream"],
       ["Read by", "<code>pgcdc-to-fluss</code>"],
-      ["Lab step", "Lab 2, Step 7"],
+      ["Lab step", "Lab 1, Step 4"],
     ],
     query: "UPDATE product_catalog SET unit_price = 1.99\nWHERE product_id = 'PRD-00001';   -- in CloudBeaver (PostgreSQL — shop) or psql; watch it reach Fluss",
-  },
-  orders_log: {
-    name: "fluss.orders.orders_log", kind: "Fluss Log table · append-only · 3 buckets",
-    about: "The durable, replayable copy of the Kafka topic. Unlike Kafka it has no retention window, which is what makes tiering it safe.",
-    cols: ORDER_COLS,
-    facts: [
-      ["Written by", "<code>kafka-to-fluss</code>"],
-      ["Read by", "<code>product-enrichment</code> (the stream side of the lookup join)"],
-      ["Survives a session", "Yes — the table lives in Fluss, not in Flink"],
-      ["Lab step", "Lab 1, Step 2"],
-    ],
-    query: "SELECT * FROM fluss.orders.orders_log WHERE order_id = 'ORD-TEST';",
   },
   product_lookup: {
     name: "fluss.orders.product_lookup", kind: "Fluss Primary Key table · upserts · 3 buckets",
@@ -592,30 +602,36 @@ const TABLES = {
       ["Written by", "<code>pgcdc-to-fluss</code> — inserts, updates and deletes, applied by primary key"],
       ["Read by", "<code>product-enrichment</code>, as a point lookup per order: <code>FOR SYSTEM_TIME AS OF proc_time</code>"],
       ["Rows", "500, plus whatever you add in PostgreSQL"],
-      ["Lab step", "Lab 2, Step 6"],
+      ["Lab step", "Lab 1, Step 3"],
     ],
     query: "SELECT COUNT(*) AS products FROM fluss.orders.product_lookup;",
   },
-  orders_enriched: {
-    name: "fluss.orders.orders_enriched", kind: "Fluss Log table · append-only · 3 buckets · tiered to Iceberg",
-    about: "Every order event with its product's name, category and price. The table the workshop tiers into the lake, and the single source for both real-time and historical queries.",
-    cols: [
-      ["order_id", "STRING", ""], ["customer_id", "STRING", ""], ["product_id", "STRING", ""],
-      ["product_name", "STRING", "from product_lookup"], ["category", "STRING", "from product_lookup"],
-      ["status", "STRING", STATUS], ["amount", "DECIMAL(10, 2)", ""],
-      ["unit_price", "DECIMAL(10, 2)", "from product_lookup"],
-      ["event_time", "TIMESTAMP(3)", "event time; watermark 5 s behind"],
-    ],
+  orders: {
+    name: "fluss.orders.orders", kind: "Fluss Primary Key table · upserts · 3 buckets",
+    about: "The current state of every order: one row per order_id, overwritten by each new status. Answers \"where is this order now?\" with a key lookup, and every write lands in its changelog, orders$changelog.",
+    cols: ORDERS_COLS(true),
     facts: [
-      ["Written by", "<code>product-enrichment</code> (a lookup join, so insert-only)"],
+      ["Written by", "<code>product-enrichment</code> — Kafka events, each joined with its product, upserted by <code>order_id</code>"],
+      ["Read by", "<code>order-history</code> (its changelog), the Lab 6 MCP server's <code>lookup_order</code>, your SELECTs"],
+      ["Changelog", "<code>fluss.orders.`orders$changelog`</code>: every write, with <code>_change_type</code> insert, update_before or update_after"],
+      ["Lab step", "Lab 2, Steps 6–8"],
+    ],
+    query: "SET 'execution.runtime-mode' = 'batch';\nSELECT * FROM fluss.orders.orders WHERE order_id = 'ORD-TEST';",
+  },
+  orders_history: {
+    name: "fluss.orders.orders_history", kind: "Fluss Log table · append-only · 3 buckets · tiered to Iceberg",
+    about: "Every status event of every order, with its product's name, category and price. The table the workshop tiers into the lake, and the single source for both real-time and historical queries.",
+    cols: ORDERS_COLS(false),
+    facts: [
+      ["Written by", "<code>order-history</code> — the inserts and update_afters of <code>orders$changelog</code>, so append-only"],
       ["Read by", "the tiering service, <code>revenue-analytics-sink</code>, your SELECTs"],
       ["Tiering", "enabled with <code>'table.datalake.enabled' = 'true'</code>, freshness <code>30s</code>"],
-      ["Iceberg copy", "<code>lakehouse.orders.orders_enriched</code> in Trino — the same columns plus <code>__bucket</code>, <code>__offset</code>, <code>__timestamp</code>"],
+      ["Iceberg copy", "<code>lakehouse.orders.orders_history</code> in Trino — the same columns plus <code>__bucket</code>, <code>__offset</code>, <code>__timestamp</code>"],
       ["Union read", "once tiered, a Flink SELECT reads history from Iceberg and the freshest rows from Fluss"],
-      ["Iceberg-only view", "<code>fluss.orders.`orders_enriched$lake`</code>; snapshots in <code>`orders_enriched$lake$snapshots`</code>"],
-      ["Lab step", "Lab 2, Step 9 · tiered in Lab 3, Step 11"],
+      ["Iceberg-only view", "<code>fluss.orders.`orders_history$lake`</code>; snapshots in <code>`orders_history$lake$snapshots`</code>"],
+      ["Lab step", "Lab 2, Steps 6 and 9 · tiered in Lab 3, Step 11"],
     ],
-    query: "SELECT * FROM fluss.orders.orders_enriched;",
+    query: "SELECT * FROM fluss.orders.orders_history;",
   },
   revenue_1m: {
     name: "public.revenue_1m", kind: "PostgreSQL table · the data warehouse, dwh · one row per 1-minute window and category",
@@ -632,7 +648,7 @@ const TABLES = {
       ["unique_products", "BIGINT", "distinct, per category"],
     ],
     facts: [
-      ["Written by", "<code>revenue-analytics-sink</code> — <code>TUMBLE</code> over <code>orders_enriched</code>, upserted into <code>postgres.dwh.revenue_1m</code> through the Postgres JDBC catalog"],
+      ["Written by", "<code>revenue-analytics-sink</code> — <code>TUMBLE</code> over <code>orders_history</code>, upserted into <code>postgres.dwh.revenue_1m</code> through the Postgres JDBC catalog"],
       ["Freshness", "a row is written when its window closes: every minute, plus the 5 s watermark"],
       ["Read by", "Grafana, the <i>Order Analytics</i> dashboard"],
       ["Lab step", "Lab 5, Step 19"],

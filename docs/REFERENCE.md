@@ -11,20 +11,23 @@ How the environment is built and why, for whoever runs or changes it. To deploy 
   ┌───────────┐   orders_log    ┌──────────────────────────────┐
   │ order-gen │ ──────────────► │ Apache Kafka (KRaft) ─ Kafbat│
   └───────────┘                 └──────────────┬───────────────┘
-                                               │ job: kafka-to-fluss
+                                               │ read in place: orders_log_kafka
+   PostgreSQL shop.product_catalog             │
+     │ job: pgcdc-to-fluss (postgres-cdc)      │ job: product-enrichment
+     ▼                                         │ lookup join FOR SYSTEM_TIME AS OF
+   fluss.orders.product_lookup (PK) ──────────►│
                                                ▼
-                                 fluss.orders.orders_log  (Log table)
-                                               │
-   PostgreSQL shop.product_catalog             │ job: product-enrichment
-     │ job: pgcdc-to-fluss (postgres-cdc)      │ lookup join FOR SYSTEM_TIME AS OF
-     ▼                                         ▼
-   fluss.orders.product_lookup (PK) ──► fluss.orders.orders_enriched  (Log table)
+                                 fluss.orders.orders  (PK table, current state) ◄── fluss-mcp
+                                               │ job: order-history
+                                               │ orders$changelog: insert + update_after
+                                               ▼
+                                 fluss.orders.orders_history  (Log table)
                                                │          │
                   job: Fluss Lake Tiering      │          │ job: revenue-analytics-sink
                   Service (tiering.sh)         ▼          ▼   (TUMBLE 1 min)
                                                │   PostgreSQL dwh.revenue_1m ──► Grafana
                                                ▼
-               Iceberg  lakehouse.orders.orders_enriched
+               Iceberg  lakehouse.orders.orders_history
                ├─ metadata ── Apache Polaris (REST, OAuth) ── catalog-db (Postgres)
                └─ Parquet ─── MinIO  s3://warehouse/lakehouse/
                                                │
@@ -39,6 +42,7 @@ How the environment is built and why, for whoever runs or changes it. To deploy 
 | Flink SQL | `sql-gateway`, `sql-editor`, `sql-client` | Web editor (via the gateway's REST API), the Lakehouse browser at `/lake`, and the terminal client |
 | Lake | `minio`, `polaris`, `polaris-bootstrap`, `polaris-setup`, `catalog-db` | Object storage and the Iceberg REST catalog (Apache Polaris, metadata in PostgreSQL) |
 | Readers | `trino`, `cloudbeaver` | Plain Iceberg reads with no Fluss in the path |
+| MCP server | `fluss-mcp` | Lab 6: read-only MCP tools over the orders (Fluss key lookups and log scans with pyfluss, Trino queries on Iceberg), streamable HTTP at `:8090/mcp`; code in `mcp-server/server.py` |
 | Homepage | `homepage` | nginx serving `homepage/index.html` on port 80: a card per web UI, links built from the host the page was opened on, and a reachability check every 15 s |
 | Sources/sinks | `kafka`, `kafka-ui`, `postgres` (shop), `postgres-dwh` (data warehouse), `order-gen`, `grafana` | Order events, product catalog (CDC), the warehouse table revenue_1m, order analytics dashboard |
 
@@ -51,7 +55,7 @@ what `start.sh` uses:
 
 ```bash
 # Lab 1 and 2 — the pipeline jobs
-docker compose exec sql-client /opt/submit.sh kafka cdc enrich
+docker compose exec sql-client /opt/submit.sh cdc enrich history
 
 # Lab 3 — the tiering service, then opt the tables in. Attendees use the editor's
 # "Tiering service: Start" button instead (see "The tiering service" below)
@@ -77,11 +81,11 @@ the tiering service.
 
 | File | Purpose |
 |------|---------|
-| `flink_sql/ddl/01_fluss.sql` | The `fluss` catalog, the `orders` database and the three Fluss tables |
+| `flink_sql/ddl/01_fluss.sql` | The `fluss` catalog, the `orders` database and the three Fluss tables (`product_lookup`, `orders`, `orders_history`) |
 | `flink_sql/ddl/02_sources.sql` | Kafka source and postgres-cdc source |
 | `flink_sql/ddl/03_postgres.sql` | The `postgres` JDBC catalog; Lab 5 writes `postgres.dwh.revenue_1m` through it (column meanings: `postgres/pg_dwh_ddl.sql`) |
-| `flink_sql/jobs/10…50_*.sql` | One long-running `INSERT INTO` each, in lab order |
-| `flink_sql/lake/enable_tiering.sql` | The `ALTER TABLE ... 'table.datalake.enabled'` that opts `orders_enriched` in to tiering |
+| `flink_sql/jobs/20…50_*.sql` | One long-running `INSERT INTO` each, in lab order |
+| `flink_sql/lake/enable_tiering.sql` | The `ALTER TABLE ... 'table.datalake.enabled'` that opts `orders_history` in to tiering |
 | `flink_sql/explore.sql` | The labs' SELECTs and ALTERs; one editor example per `-- ---- title` section |
 | `trino_sql/lakehouse.sql` | The Trino queries for CloudBeaver: Steps 13 and 16–18 |
 | `sql-editor/` | Flask proxy (`app.py`) in front of the SQL Gateway, and the one-page UI |
@@ -243,7 +247,7 @@ on its first write with `NoSuchMethodError: ... LogicalTypes.timestampNanos()`. 
 
 ## Troubleshooting
 
-**`orders_enriched` never shows up in Trino.** Tiering needs all three of: the tiering
+**`orders_history` never shows up in Trino.** Tiering needs all three of: the tiering
 job running (`curl -s localhost:8081/jobs/overview | jq -r '.jobs[].name'` lists
 `Fluss Lake Tiering Service - iceberg`), the `ALTER TABLE` having run, and new data in
 the table. Then look at the TaskManager:
@@ -315,6 +319,7 @@ server keep Fluss's metadata and data inside their containers, so the Fluss tabl
 gone while their Iceberg copies remain. Use `./start.sh --reset` to start clean (see [README.md](../README.md#run-locally)).
 
 Whatever survives, the jobs do not: the session cluster has no HA. And resubmitting
-`kafka-to-fluss` on top of existing Fluss data duplicates it, because the Kafka table
-reads from `earliest-offset`. Between groups, `./start.sh --reset` is the only clean
+`product-enrichment` on top of existing Fluss data duplicates the history: the Kafka
+table reads from `earliest-offset`, so every event is upserted into `orders` again, and
+each upsert lands in `orders$changelog` and so in `orders_history` a second time. Between groups, `./start.sh --reset` is the only clean
 restart.

@@ -2,7 +2,7 @@
   "id": null,
   "uid": "streaming-lakehouse-orders",
   "title": "Streaming Lakehouse — Order Analytics",
-  "description": "1-minute order analytics per product category, from the revenue-analytics-sink job (fluss.orders.orders_enriched -> PostgreSQL revenue_1m).",
+  "description": "1-minute order analytics per product category, from the revenue-analytics-sink job (fluss.orders.orders_history -> PostgreSQL revenue_1m).",
   "tags": [
     "streaming-lakehouse",
     "fluss",

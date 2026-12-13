@@ -12,5 +12,5 @@
 -- Run with:  docker compose exec sql-client /opt/submit.sh lake
 -- =====================================================================
 
-ALTER TABLE fluss.orders.orders_enriched
+ALTER TABLE fluss.orders.orders_history
 SET ('table.datalake.enabled' = 'true', 'table.datalake.freshness' = '30s');

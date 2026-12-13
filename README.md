@@ -8,7 +8,7 @@ Kafka (with Kafbat UI), PostgreSQL and Grafana — all in one Docker Compose sta
 
 This page is how to deploy it. Once it is up:
 
-- [WORKSHOP.md](WORKSHOP.md) — the attendee walkthrough, Lab 1 to Lab 5.
+- [WORKSHOP.md](WORKSHOP.md) — the attendee walkthrough, Lab 1 to Lab 5, plus the bonus Lab 6 (ask Claude through an MCP server).
 - [docs/REFERENCE.md](docs/REFERENCE.md) — architecture, how each piece is wired and why,
   running steps from a terminal, troubleshooting.
 

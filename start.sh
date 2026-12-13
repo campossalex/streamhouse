@@ -66,9 +66,9 @@ print_manual_steps() {
 
   2. Submit the jobs — from the editor (the "Jobs" examples), or from a terminal:
 
-       docker compose exec sql-client /opt/submit.sh kafka     # Lab 1  Kafka -> Fluss
-       docker compose exec sql-client /opt/submit.sh cdc       # Lab 2  Postgres CDC -> Fluss
-       docker compose exec sql-client /opt/submit.sh enrich    # Lab 2  lookup join
+       docker compose exec sql-client /opt/submit.sh cdc       # Lab 1  Postgres CDC -> Fluss
+       docker compose exec sql-client /opt/submit.sh enrich    # Lab 2  Kafka + lookup join -> orders
+       docker compose exec sql-client /opt/submit.sh history   # Lab 2  orders$changelog -> orders_history
 
   3. Lab 3 — start the tiering service, then opt a table in. The service is already
      deployed: click "Start" next to "Tiering service" in the SQL editor's header.
@@ -224,6 +224,7 @@ if [ "$SERVICES_ONLY" = "1" ]; then
   MinIO Console       →  http://localhost:9001   admin / password
   Kafbat UI (Kafka)   →  http://localhost:8082
   Grafana             →  http://localhost:3000   (empty until Lab 5)
+  Fluss MCP server    →  http://localhost:8090/mcp   (Lab 6, bonus)
 
   Kafka (from host):      localhost:19092   topic orders_log
   PostgreSQL shop (from host): localhost:5432   shop_user/admin1   db shop
@@ -276,6 +277,7 @@ cat <<'BANNER'
   MinIO Console       →  http://localhost:9001   admin / password
   Kafbat UI (Kafka)   →  http://localhost:8082
   Grafana             →  http://localhost:3000   first 1-minute window in ~2 minutes
+  Fluss MCP server    →  http://localhost:8090/mcp   Lab 6: claude mcp add --transport http streamhouse-fluss http://localhost:8090/mcp
 
   Kafka (from host):      localhost:19092   topic orders_log
   PostgreSQL shop (from host): localhost:5432   shop_user/admin1   db shop

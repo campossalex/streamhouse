@@ -1,5 +1,5 @@
 -- =====================================================================
--- JOB: pgcdc-to-fluss  (Lab 2, Step 8)
+-- JOB: pgcdc-to-fluss  (Lab 1, Step 5)
 --
 --   PostgreSQL product_catalog (CDC)  ->  fluss.orders.product_lookup
 --
