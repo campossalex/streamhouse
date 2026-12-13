@@ -25,6 +25,7 @@ then query the very same table both as a live stream and as a historical Iceberg
 | **Lakehouse browser** | http://localhost:8084/lake | Browse the Apache Polaris catalog Fluss tiers into: tables, schema, snapshots and files |
 | **MinIO Console** | http://localhost:9001 (`admin` / `password`) | See the Parquet and metadata files on object storage |
 | **Grafana** | http://localhost:3000 | (optional, Lab 5) a near-real-time order analytics dashboard |
+| **Fluss MCP server** | http://localhost:8090/mcp | (bonus, Lab 6) connect your own Claude and ask about the orders in plain English |
 
 Your instructor started the environment with `./start.sh --services-only`: everything is
 running, and nothing has been submitted yet.
@@ -836,3 +837,98 @@ generator read in place, through CDC-driven enrichment, to an order's current st
 Fluss PK table and its full history derived from that table's changelog, transparent tiering into Apache Iceberg, and real-time *and* historical queries against
 the very same table.
 
+---
+
+## Lab 6 (bonus): Ask Claude About Your Orders
+
+In this lab you connect your own Claude to the lakehouse through an **MCP server** (Model
+Context Protocol), and ask about the orders in plain English. Claude decides which tool to
+call; the server answers from the store that is best at each question:
+
+| Tool | What it answers | Where the answer comes from |
+|------|-----------------|-----------------------------|
+| `lookup_order` | Where is this order now? | A **key lookup** on the Fluss PK table `orders` |
+| `lookup_product` | What is this product (price, cost, stock, rating)? | A key lookup on `product_lookup` |
+| `recent_orders` | What just happened? The latest events, by status or category | The tail of the Fluss Log table `orders_history` |
+| `list_tables`, `describe_table` | What is in Fluss? | Fluss's own metadata |
+| `order_history` | Every status an order went through, with times | Trino on the Iceberg copy of `orders_history` |
+| `lake_query` | Totals, trends, anything else | A read-only SQL query in Trino on Iceberg |
+
+The server (`fluss-mcp`, in [mcp-server/server.py](mcp-server/server.py)) is already
+running. It talks to Fluss with its native Python client, and to Trino over HTTP. It is
+read-only: it writes nothing anywhere. You need Labs 1 to 3 done, so the tables exist and
+`orders_history` is being tiered.
+
+### Step 21: Look at the data Claude will use
+
+Two queries you have already run, side by side. The current state of one order:
+
+```sql
+SET 'execution.runtime-mode' = 'batch';
+SELECT * FROM fluss.orders.orders WHERE order_id = 'ORD-TEST';
+SET 'execution.runtime-mode' = 'streaming';
+```
+
+…and its history:
+
+```sql
+SELECT * FROM fluss.orders.orders_history WHERE order_id = 'ORD-TEST';
+```
+
+One row against one row per status. Claude gets the first through a key lookup, in
+milliseconds, with no Flink job involved; the second from the lakehouse.
+
+### Step 22: Connect Claude to the MCP server
+
+**Claude Code** (any terminal on your machine):
+
+```bash
+claude mcp add --transport http streamhouse-fluss http://localhost:8090/mcp
+```
+
+Start `claude` **in the same folder**, type `/mcp`, and check that `streamhouse-fluss` is
+connected with 7 tools. By default `claude mcp add` registers the server for the folder you
+ran it in only; add `--scope user` to have it in every folder.
+
+**Claude Desktop**: open *Settings → Developer → Edit Config* and add the server to
+`claude_desktop_config.json`, then restart Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "streamhouse-fluss": {
+      "command": "docker",
+      "args": ["exec", "-i", "streaming-lakehouse-oss-fluss-mcp-1", "python", "server.py", "--stdio"]
+    }
+  }
+}
+```
+
+That runs a second copy of the server inside the same container, talking to Claude over
+stdio instead of HTTP.
+
+> [!NOTE]
+> Claude in the browser (claude.ai) and Claude Desktop's *Add custom connector* screen
+> connect to MCP servers from Anthropic's cloud, which cannot reach `localhost`. Use
+> Claude Code or the Desktop config above.
+
+### Step 23: Ask away
+
+Try these, then your own:
+
+- *What's the status of order ORD-TEST, and when did it last change?*
+- *Walk me through ORD-TEST's history. How long did it take from PLACED to SHIPPED?*
+- *Show me the 10 most recent cancelled orders. Which categories are they in?*
+- *Look up the product on the most recent order and tell me its margin.*
+- *What tables are in Fluss, and which one is tiered to Iceberg?*
+- *Which category has made the most revenue so far?*
+
+**What just happened?** For each question Claude picked a tool, and the server either did
+a Fluss key lookup or log scan, or ran a Trino query on Iceberg. Ask Claude which tools it
+used and why: lookups go to Fluss because it serves the latest state in milliseconds;
+aggregates go to Iceberg because it holds the full history in a columnar format.
+
+> [!TIP]
+> Ask for a fresh order's history right after it is placed. `lookup_order` already has its
+> latest status, while Iceberg trails by up to a tiering interval (30 s): when Iceberg has
+> nothing yet, `order_history` falls back to scanning the Fluss log, and says so.

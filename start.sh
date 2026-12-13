@@ -224,6 +224,7 @@ if [ "$SERVICES_ONLY" = "1" ]; then
   MinIO Console       →  http://localhost:9001   admin / password
   Kafbat UI (Kafka)   →  http://localhost:8082
   Grafana             →  http://localhost:3000   (empty until Lab 5)
+  Fluss MCP server    →  http://localhost:8090/mcp   (Lab 6, bonus)
 
   Kafka (from host):      localhost:19092   topic orders_log
   PostgreSQL shop (from host): localhost:5432   shop_user/admin1   db shop
@@ -276,6 +277,7 @@ cat <<'BANNER'
   MinIO Console       →  http://localhost:9001   admin / password
   Kafbat UI (Kafka)   →  http://localhost:8082
   Grafana             →  http://localhost:3000   first 1-minute window in ~2 minutes
+  Fluss MCP server    →  http://localhost:8090/mcp   Lab 6: claude mcp add --transport http streamhouse-fluss http://localhost:8090/mcp
 
   Kafka (from host):      localhost:19092   topic orders_log
   PostgreSQL shop (from host): localhost:5432   shop_user/admin1   db shop

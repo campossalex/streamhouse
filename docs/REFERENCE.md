@@ -17,7 +17,7 @@ How the environment is built and why, for whoever runs or changes it. To deploy 
      ▼                                         │ lookup join FOR SYSTEM_TIME AS OF
    fluss.orders.product_lookup (PK) ──────────►│
                                                ▼
-                                 fluss.orders.orders  (PK table, current state)
+                                 fluss.orders.orders  (PK table, current state) ◄── fluss-mcp
                                                │ job: order-history
                                                │ orders$changelog: insert + update_after
                                                ▼
@@ -42,6 +42,7 @@ How the environment is built and why, for whoever runs or changes it. To deploy 
 | Flink SQL | `sql-gateway`, `sql-editor`, `sql-client` | Web editor (via the gateway's REST API), the Lakehouse browser at `/lake`, and the terminal client |
 | Lake | `minio`, `polaris`, `polaris-bootstrap`, `polaris-setup`, `catalog-db` | Object storage and the Iceberg REST catalog (Apache Polaris, metadata in PostgreSQL) |
 | Readers | `trino`, `cloudbeaver` | Plain Iceberg reads with no Fluss in the path |
+| MCP server | `fluss-mcp` | Lab 6: read-only MCP tools over the orders (Fluss key lookups and log scans with pyfluss, Trino queries on Iceberg), streamable HTTP at `:8090/mcp`; code in `mcp-server/server.py` |
 | Homepage | `homepage` | nginx serving `homepage/index.html` on port 80: a card per web UI, links built from the host the page was opened on, and a reachability check every 15 s |
 | Sources/sinks | `kafka`, `kafka-ui`, `postgres` (shop), `postgres-dwh` (data warehouse), `order-gen`, `grafana` | Order events, product catalog (CDC), the warehouse table revenue_1m, order analytics dashboard |
 

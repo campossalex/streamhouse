@@ -460,6 +460,18 @@
   </section>
 
   <section>
+    <h3>Bonus: ask Claude</h3>
+    <div class="grid">
+      <div class="card" data-port="8090">
+        <div class="top"><a data-port="8090" data-path="/mcp" href="#">Fluss MCP server</a><span class="lab">Lab 6</span></div>
+        <p>Connect your own Claude and ask about the orders in plain English. Claude Code:
+           <code>claude mcp add --transport http streamhouse-fluss http://localhost:8090/mcp</code></p>
+        <div class="meta"><span class="status">checking</span><span class="addr"></span></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
     <h3>Connection details</h3>
     <div class="scroll">
       <table>
@@ -467,6 +479,7 @@
         <tbody>
           <tr><td>Kafka</td><td><code class="host" data-port="19092"></code></td><td><code>kafka:9092</code></td><td>—</td></tr>
           <tr><td>Fluss coordinator</td><td><code class="host" data-port="9123"></code></td><td><code>coordinator-server:9123</code></td><td>—</td></tr>
+          <tr><td>Fluss MCP server (Lab 6)</td><td><code class="host" data-port="8090"></code> · path <code>/mcp</code></td><td><code>fluss-mcp:8090</code></td><td>—</td></tr>
           <tr><td>PostgreSQL <code>shop</code> (source)</td><td><code class="host" data-port="5432"></code></td><td><code>postgres:5432</code></td><td><code>shop_user</code> / <code>admin1</code> · CDC: <code>cdc_user</code> / <code>admin1</code></td></tr>
           <tr><td>PostgreSQL <code>dwh</code> (warehouse)</td><td><code class="host" data-port="5433"></code></td><td><code>postgres-dwh:5432</code></td><td><code>dwh_user</code> / <code>admin1</code></td></tr>
           <tr><td>Iceberg REST catalog (Polaris)</td><td><code class="host" data-port="8181" data-suffix="/api/catalog"></code></td><td><code>http://polaris:8181/api/catalog</code></td><td>warehouse <code>lakehouse</code> · OAuth <code>root</code> / <code>s3cr3t</code>, scope <code>PRINCIPAL_ROLE:ALL</code></td></tr>
@@ -599,7 +612,7 @@ const TABLES = {
     cols: ORDERS_COLS(true),
     facts: [
       ["Written by", "<code>product-enrichment</code> — Kafka events, each joined with its product, upserted by <code>order_id</code>"],
-      ["Read by", "<code>order-history</code> (its changelog), your SELECTs"],
+      ["Read by", "<code>order-history</code> (its changelog), the Lab 6 MCP server's <code>lookup_order</code>, your SELECTs"],
       ["Changelog", "<code>fluss.orders.`orders$changelog`</code>: every write, with <code>_change_type</code> insert, update_before or update_after"],
       ["Lab step", "Lab 2, Steps 6–8"],
     ],
