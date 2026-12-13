@@ -12,33 +12,56 @@
 -- =====================================================================
 
 
--- ------------------------------------- Lab 1, Step 5: events landing in Fluss
--- Order events appear in real time, status moving PLACED -> PAID -> SHIPPED ->
--- DELIVERED (a few CANCELLED). Cancel the query once you have seen enough.
-SELECT * FROM fluss.orders.orders_log;
+-- ------------------------------------- Lab 1, Step 2: the raw events in Kafka
+-- Straight from the Kafka topic, through the source table: nothing is copied anywhere.
+-- Status moves PLACED -> PAID -> SHIPPED -> DELIVERED (a few CANCELLED).
+SELECT * FROM orders_log_kafka;
 
 
--- --------------------------------------- Lab 1, Step 5: the demo order's history
--- ORD-TEST is the generator's fixed demo order: it is never cancelled, so it always
--- shows the full lifecycle, one status at a time as the generator advances it.
-SELECT * FROM fluss.orders.orders_log WHERE order_id = 'ORD-TEST';
-
-
--- ----------------------------------------- Lab 2, Step 8: products replicated
+-- ----------------------------------------- Lab 1, Step 5: products replicated
 -- A streaming COUNT: it climbs while the CDC snapshot lands, then settles at 500 and
 -- stays live — change a row in PostgreSQL and it is reflected here.
 SELECT COUNT(*) AS products FROM fluss.orders.product_lookup;
 
 
--- ----------------------------------------- Lab 2, Step 10: enriched events
--- Rows now carry product_name and category from product_lookup.
-SELECT * FROM fluss.orders.orders_enriched;
+-- ------------------------------------ Lab 2, Step 7: the current state of every order
+-- One row per order, its status overwritten as the order moves along. A streaming read
+-- of a PK table is a changelog: watch rows being updated in place.
+SELECT * FROM fluss.orders.orders;
+
+
+-- --------------------------------------- Lab 2, Step 7: one order, by key
+-- A batch query with the full primary key is a point lookup on the PK table: no scan,
+-- just the one row. ORD-TEST is the generator's fixed demo order: never cancelled, so it
+-- always ends up DELIVERED.
+SET 'execution.runtime-mode' = 'batch';
+SELECT * FROM fluss.orders.orders WHERE order_id = 'ORD-TEST';
+SET 'execution.runtime-mode' = 'streaming';
+
+
+-- ---------------------------------------- Lab 2, Step 8: the changelog
+-- Every write to a PK table lands in its changelog. $changelog shows it as plain rows,
+-- with the kind of change in _change_type: insert for the first status, then an
+-- update_before (the old row) and an update_after (the new one) for every later status.
+SELECT _change_type, _log_offset, _commit_timestamp, order_id, status, event_time
+FROM fluss.orders.`orders$changelog`
+WHERE order_id = 'ORD-TEST';
+
+
+-- --------------------------------------- Lab 2, Step 10: the order history
+-- Every status event of every order, enriched: one row per insert or update_after.
+SELECT * FROM fluss.orders.orders_history;
+
+
+-- --------------------------------------- Lab 2, Step 10: the demo order's history
+-- Where orders has one row for ORD-TEST, orders_history has one per status it reached.
+SELECT * FROM fluss.orders.orders_history WHERE order_id = 'ORD-TEST';
 
 
 -- ---------------------------------------- Lab 3, Step 11: enable tiering
 -- A single ALTER TABLE: it only marks the table. Nothing reaches Iceberg until the
 -- tiering service runs — start it next (Step 12: the Start button in the header).
-ALTER TABLE fluss.orders.orders_enriched
+ALTER TABLE fluss.orders.orders_history
 SET ('table.datalake.enabled' = 'true', 'table.datalake.freshness' = '30s');
 
 
@@ -46,7 +69,7 @@ SET ('table.datalake.enabled' = 'true', 'table.datalake.freshness' = '30s');
 -- table.datalake.enabled is now true. The table.datalake.format and the
 -- table.datalake.iceberg.* options were already there: they were copied from the Fluss
 -- servers' configuration when the table was created.
-SHOW CREATE TABLE fluss.orders.orders_enriched;
+SHOW CREATE TABLE fluss.orders.orders_history;
 
 
 -- ------------------------------------ Lab 4, Step 15: one table, two tiers
@@ -58,11 +81,11 @@ SET 'execution.runtime-mode' = 'batch';
 
 -- Lake layer only (Iceberg): the rows tiering has committed so far
 SELECT COUNT(*) AS events, MAX(event_time) AS latest_event
-FROM fluss.orders.`orders_enriched$lake`;
+FROM fluss.orders.`orders_history$lake`;
 
 -- Union read, both layers: Iceberg + the rows still only in Fluss
 SELECT COUNT(*) AS events, MAX(event_time) AS latest_event
-FROM fluss.orders.orders_enriched;
+FROM fluss.orders.orders_history;
 
 SET 'execution.runtime-mode' = 'streaming';
 
@@ -71,7 +94,7 @@ SET 'execution.runtime-mode' = 'streaming';
 -- The same query as Step 10. It now starts from the rows in Iceberg and carries on with
 -- live rows from Fluss. Expect 20-60 s before the first rows: the Iceberg side is
 -- planned first.
-SELECT * FROM fluss.orders.orders_enriched;
+SELECT * FROM fluss.orders.orders_history;
 
 
 -- ----------------------------- Lab 4, Step 18: Iceberg snapshots, seen from Flink
@@ -79,7 +102,7 @@ SELECT * FROM fluss.orders.orders_enriched;
 -- in trino_sql/lakehouse.sql, or for the Iceberg catalog query below.
 SET 'execution.runtime-mode' = 'batch';
 SELECT snapshot_id, committed_at, operation
-FROM fluss.orders.`orders_enriched$lake$snapshots`
+FROM fluss.orders.`orders_history$lake$snapshots`
 ORDER BY committed_at;
 SET 'execution.runtime-mode' = 'streaming';
 
@@ -112,5 +135,5 @@ SHOW TABLES IN iceberg.orders;
 -- Replace the snapshot id with one from the $lake$snapshots query above.
 SET 'execution.runtime-mode' = 'batch';
 SELECT COUNT(*) AS events_at_that_point
-FROM iceberg.orders.orders_enriched /*+ OPTIONS('snapshot-id' = '1234567890123456789') */;
+FROM iceberg.orders.orders_history /*+ OPTIONS('snapshot-id' = '1234567890123456789') */;
 SET 'execution.runtime-mode' = 'streaming';

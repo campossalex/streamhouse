@@ -79,21 +79,21 @@ const cloudbeaver = sql => async cdp => {
 const SHOTS = [
   { name: "tools-homepage", url: `http://${HOST}/`, wait: 4000 },
   { name: "lab1-kafka-topic", url: `http://${HOST}:8082/ui/clusters/streamhouse/all-topics/orders_log/messages`, wait: 8000 },
-  { name: "lab1-orders-log", url: `http://${HOST}:8084/`,
-    setup: editorRun("SELECT * FROM fluss.orders.orders_log;", { rows: 12 }), after: editorStop },
   { name: "lab2-product-count", url: `http://${HOST}:8084/`,
-    setup: editorRun(null, { example: "Step 8 · products replicated", rows: 1, maxMs: 25000 }), after: editorStop },
-  { name: "lab2-orders-enriched", url: `http://${HOST}:8084/`,
-    setup: editorRun("SELECT * FROM fluss.orders.orders_enriched;", { rows: 12 }), after: editorStop },
+    setup: editorRun(null, { example: "Step 5 · products replicated", rows: 1, maxMs: 25000 }), after: editorStop },
+  { name: "lab2-orders", url: `http://${HOST}:8084/`,
+    setup: editorRun("SELECT * FROM fluss.orders.orders;", { rows: 12 }), after: editorStop },
+  { name: "lab2-orders-history", url: `http://${HOST}:8084/`,
+    setup: editorRun("SELECT * FROM fluss.orders.orders_history;", { rows: 12 }), after: editorStop },
   { name: "lab3-show-create", url: `http://${HOST}:8084/`,
-    setup: editorRun("SHOW CREATE TABLE fluss.orders.orders_enriched;", { rows: 1 }) + `.then(() => {
+    setup: editorRun("SHOW CREATE TABLE fluss.orders.orders_history;", { rows: 1 }) + `.then(() => {
       // Scroll the DDL to its WITH clause, where the datalake options are.
       const pre = document.querySelector("#results .out:last-child .doc pre");
       if (pre) pre.scrollTop = pre.scrollHeight; })` },
   // Cut below the running jobs: the completed list holds whatever ad hoc queries ran.
   { name: "lab3-flink-jobs", url: `http://${HOST}:8081/#/overview`, wait: 4000, clip: { x: 0, y: 0, width: W, height: 610 } },
   // The SQL editor's Lakehouse browser (Polaris has no web UI of its own).
-  { name: "lab3-lakehouse", url: `http://${HOST}:8084/lake?table=orders.orders_enriched&tab=snapshots`, wait: 5000 },
+  { name: "lab3-lakehouse", url: `http://${HOST}:8084/lake?table=orders.orders_history&tab=snapshots`, wait: 5000 },
   // MinIO: log in through its API with the lab's documented credentials, then browse.
   { name: "lab3-minio-files", wait: 5000,
     before: async cdp => {
@@ -102,13 +102,13 @@ const SHOTS = [
       await cdp.eval(`fetch("/api/v1/login", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ accessKey: "admin", secretKey: "password" }) }).then(r => r.status)`);
     },
-    url: `http://${HOST}:9001/browser/warehouse/${encodeURIComponent("lakehouse/orders/orders_enriched/data/")}` },
+    url: `http://${HOST}:9001/browser/warehouse/${encodeURIComponent("lakehouse/orders/orders_history/data/")}` },
   { name: "lab4-union-read", url: `http://${HOST}:8084/`,
     setup: editorRun(null, { example: "Step 15 · one table", rows: 1, maxMs: 120000 }), after: editorStop },
   { name: "lab4-trino-select", url: `http://${HOST}:8978/`, wait: 6000,
-    steps: cloudbeaver("SELECT * FROM lakehouse.orders.orders_enriched LIMIT 20") },
+    steps: cloudbeaver("SELECT * FROM lakehouse.orders.orders_history LIMIT 20") },
   { name: "lab4-trino-history", url: `http://${HOST}:8978/`, wait: 6000,
-    steps: cloudbeaver("SELECT product_name, category, COUNT(*) AS orders, SUM(amount) AS revenue\nFROM lakehouse.orders.orders_enriched\nWHERE status = 'DELIVERED'\nGROUP BY product_name, category\nORDER BY revenue DESC") },
+    steps: cloudbeaver("SELECT product_name, category, COUNT(*) AS orders, SUM(amount) AS revenue\nFROM lakehouse.orders.orders_history\nWHERE status = 'DELIVERED'\nGROUP BY product_name, category\nORDER BY revenue DESC") },
   { name: "lab5-revenue-rows", url: `http://${HOST}:8084/`,
     setup: editorRun("SET 'execution.runtime-mode' = 'batch';\nSELECT window_start, category, order_count, revenue, delivered_count, cancelled_count\nFROM postgres.dwh.revenue_1m ORDER BY window_start DESC, category LIMIT 20;\nSET 'execution.runtime-mode' = 'streaming';",
       { rows: 1, maxMs: 60000, editorH: 120 }) + `.then(() => {

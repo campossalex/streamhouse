@@ -4,12 +4,14 @@ name: streaming-lakehouse-oss
 # Docker Compose. The open-source edition of the Ververica Platform streaming lakehouse
 # workshop: the same labs, without the platform.
 #
-#   orders_log (Kafka) ─► Fluss log table ─► lookup join ◄─ Fluss PK table ◄─ Postgres CDC
-#                                                │
-#                                   fluss.orders.orders_enriched
-#                                                │  tiering service (a Flink job)
-#                                                ▼
-#                       Iceberg on MinIO, catalogued by Polaris ─► Trino / CloudBeaver
+#   orders_log (Kafka) ─────────► lookup join ◄─ Fluss PK table ◄─ Postgres CDC
+#                                      │          (product_lookup)
+#                        fluss.orders.orders  (PK table, current state)
+#                                      │  orders$changelog
+#                        fluss.orders.orders_history  (Log table, every event)
+#                                      │  tiering service (a Flink job)
+#                                      ▼
+#             Iceberg on MinIO, catalogued by Polaris ─► Trino / CloudBeaver
 #
 # Prerequisites:
 #   ./scripts/download-jars.sh once, to populate ./lib/

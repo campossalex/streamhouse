@@ -11,9 +11,9 @@
 # reach every status in order. A reliable, memorable order_id for live demos
 # (see DEMO_ORDER_ID below).
 #
-# Events are published as JSON to the Kafka topic `orders_log`. A Flink job
-# (Lab 1, Step 4) reads this topic and inserts into fluss.orders.orders_log —
-# this generator never talks to Fluss directly.
+# Events are published as JSON to the Kafka topic `orders_log`. The Flink job
+# product-enrichment (Lab 2, Step 7) reads this topic directly and upserts each
+# enriched order into fluss.orders.orders — this generator never talks to Fluss.
 #
 # product_id values reference the 500-row product_catalog seeded into
 # PostgreSQL by the environment setup (see ../postgres/pg_shop_ddl.sql).

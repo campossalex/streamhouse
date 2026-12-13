@@ -1,5 +1,5 @@
 -- =====================================================================
--- External sources  (Lab 1 Step 3, Lab 2 Step 7)
+-- External sources  (Lab 1 Steps 2 and 4)
 --
 -- These tables are NOT Fluss tables: they describe a Kafka topic and a PostgreSQL table
 -- read through CDC. (Lab 5's PostgreSQL sink needs no table here: it comes from the
@@ -13,7 +13,7 @@
 -- =====================================================================
 
 
--- ---------------------------------------- Step 3: the Kafka source table
+-- ---------------------------------------- Step 2: the Kafka source table
 -- The generator emits event_time as "yyyy-MM-dd HH:mm:ss.SSS" (Python's
 -- isoformat(" ", "milliseconds")), the JSON format's default SQL timestamp shape, so it
 -- parses straight into TIMESTAMP(3) — no STRING column or TO_TIMESTAMP() needed.
@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS orders_log_kafka (
 );
 
 
--- ------------------------------------ Step 7: the postgres-cdc source table
+-- ------------------------------------ Step 4: the postgres-cdc source table
 -- Snapshots product_catalog on startup, then streams every change. It reads the shop's
 -- source database (server `postgres`, database `shop`) as cdc_user, set up for this by
 -- pg_shop_ddl.sql: wal_level=logical, a replication user, the slot and the publication

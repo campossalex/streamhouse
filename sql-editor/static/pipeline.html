@@ -354,19 +354,20 @@
       <text class="region-label consumers" x="1198" y="42">CONSUMERS</text>
 
       <!-- Jobs (arrows). data-edge matches /api/pipeline/status. -->
-      <g class="job" data-edge="kafka_to_fluss">
+      <g class="job" data-edge="enrichment">
         <line class="edge" x1="180" y1="82" x2="288" y2="82" marker-end="url(#head)"/>
-        <text class="edge-label" x="234" y="74" text-anchor="middle">kafka-to-fluss</text>
+        <line class="edge" x1="365" y1="198" x2="365" y2="106" marker-end="url(#head)"/>
+        <text class="edge-label" x="234" y="60" text-anchor="middle">product-</text>
+        <text class="edge-label" x="234" y="74" text-anchor="middle">enrichment</text>
+        <text class="edge-label" x="371" y="160">lookup join</text>
       </g>
       <g class="job" data-edge="pgcdc_to_fluss">
         <line class="edge" x1="180" y1="222" x2="288" y2="222" marker-end="url(#head)"/>
         <text class="edge-label" x="234" y="214" text-anchor="middle">pgcdc-to-fluss</text>
       </g>
-      <g class="job" data-edge="enrichment">
-        <polyline class="edge" points="440,82 462,82 462,146 482,146" marker-end="url(#head)"/>
-        <polyline class="edge" points="440,222 462,222 462,158 482,158" marker-end="url(#head)"/>
-        <text class="edge-label" x="564" y="124" text-anchor="middle">product-enrichment</text>
-        <text class="edge-label" x="470" y="214">lookup join</text>
+      <g class="job" data-edge="history">
+        <polyline class="edge" points="440,82 462,82 462,152 482,152" marker-end="url(#head)"/>
+        <text class="edge-label" x="564" y="124" text-anchor="middle">order-history</text>
       </g>
       <g class="job" data-edge="tiering">
         <line class="edge" x1="644" y1="152" x2="728" y2="152" marker-end="url(#head)"/>
@@ -407,11 +408,11 @@
         <text class="title" x="111" y="218" text-anchor="middle">product_catalog</text>
         <text class="sub" x="111" y="236" text-anchor="middle">PostgreSQL table</text>
       </g>
-      <g class="node" data-node="orders_log">
+      <g class="node" data-node="orders">
         <rect class="box" x="290" y="60" width="150" height="44" rx="6"/>
         <image class="icon fluss-mark" href="/static/icons/fluss-outline.svg" x="296" y="70" width="20" height="24"/>
-        <text class="title" x="376" y="79" text-anchor="middle">orders_log</text>
-        <text class="sub" x="376" y="95" text-anchor="middle">Log table</text>
+        <text class="title" x="376" y="79" text-anchor="middle">orders</text>
+        <text class="sub" x="376" y="95" text-anchor="middle">PK table</text>
       </g>
       <g class="node" data-node="product_lookup">
         <rect class="box" x="290" y="200" width="150" height="44" rx="6"/>
@@ -419,10 +420,10 @@
         <text class="title" x="376" y="219" text-anchor="middle">product_lookup</text>
         <text class="sub" x="376" y="235" text-anchor="middle">PK table</text>
       </g>
-      <g class="node" data-node="orders_enriched">
+      <g class="node" data-node="orders_history">
         <rect class="box" x="484" y="130" width="160" height="44" rx="6"/>
         <image class="icon fluss-mark" href="/static/icons/fluss-outline.svg" x="490" y="140" width="20" height="24"/>
-        <text class="title" x="575" y="149" text-anchor="middle">orders_enriched</text>
+        <text class="title" x="575" y="149" text-anchor="middle">orders_history</text>
         <text class="sub" x="575" y="165" text-anchor="middle">Log table</text>
       </g>
       <g class="node" data-node="tiering">
@@ -441,7 +442,7 @@
         <rect class="box" x="962" y="60" width="160" height="52" rx="6"/>
         <use class="icon" href="#i-iceberg" x="968" y="76" width="20" height="20"/>
         <text class="title" x="1053" y="82" text-anchor="middle">Polaris</text>
-        <text class="sub" x="1053" y="100" text-anchor="middle">orders_enriched</text>
+        <text class="sub" x="1053" y="100" text-anchor="middle">orders_history</text>
       </g>
       <g class="node" data-node="minio">
         <rect class="box" x="962" y="192" width="160" height="52" rx="6"/>
@@ -496,10 +497,10 @@
          it runs and the table returns rows. Each button opens its SQL — edit it if you like, then run
          it. The same steps as WORKSHOP.md and the editor's Examples menu:</p>
     <ol>
-        <li><b>Create</b> <code>orders_log</code> and the Kafka source, then <b>Deploy</b> <code>kafka-to-fluss</code>. <span class="lab">Lab 1 · Steps 1–4</span></li>
-        <li><b>Create</b> <code>product_lookup</code> and the PostgreSQL source, then <b>Deploy</b> <code>pgcdc-to-fluss</code>. <span class="lab">Lab 2 · Steps 6–8</span></li>
-        <li><b>Create</b> <code>orders_enriched</code>, then <b>Deploy</b> <code>product-enrichment</code>. <span class="lab">Lab 2 · Steps 9–10</span></li>
-        <li><b>Enable</b> tiering on <code>orders_enriched</code>, then <b>Start</b> the tiering service; Polaris turns green after the first commit. <span class="lab">Lab 3 · Steps 11–12</span></li>
+        <li><b>Create</b> the Kafka source and <b>View data</b>: the raw events, read where they are. <span class="lab">Lab 1 · Steps 1–2</span></li>
+        <li><b>Create</b> <code>product_lookup</code> and the PostgreSQL source, then <b>Deploy</b> <code>pgcdc-to-fluss</code>. <span class="lab">Lab 1 · Steps 3–5</span></li>
+        <li><b>Create</b> <code>orders</code> and <code>orders_history</code>, then <b>Deploy</b> <code>product-enrichment</code> and <code>order-history</code>. <span class="lab">Lab 2 · Steps 6–10</span></li>
+        <li><b>Enable</b> tiering on <code>orders_history</code>, then <b>Start</b> the tiering service; Polaris turns green after the first commit. <span class="lab">Lab 3 · Steps 11–12</span></li>
         <li><b>View data</b> on <b>Union read</b>: Iceberg alone next to Iceberg + Fluss. <span class="lab">Lab 4 · Step 15</span></li>
       <li>On <b>Flink · Iceberg</b>: <b>Create</b> the iceberg catalog, then <b>View data</b> to time-travel to the first snapshot, Flink reading Iceberg with no Fluss in the path. <span class="lab">Lab 4 · Step 18 bonus</span></li>
       <li class="opt"><b>Deploy</b> <code>revenue-analytics-sink</code> and open Grafana. <span class="lab">Lab 5 · Steps 19–20</span></li>
@@ -633,12 +634,12 @@ const PILLS = [
   [1098, 30, 22, "", "open", "lakehouse"],
   [26, 116, 72, "Create", "create", "kafka"],           [104, 116, 72, "View data", "view", "kafka"],
   [26, 256, 72, "Create", "create", "product_catalog"], [104, 256, 72, "View data", "view", "product_catalog"],
-  [290, 110, 72, "Create", "create", "orders_log"],     [368, 110, 72, "View data", "view", "orders_log"],
+  [290, 110, 72, "Create", "create", "orders"],         [368, 110, 72, "View data", "view", "orders"],
   [290, 250, 72, "Create", "create", "product_lookup"], [368, 250, 72, "View data", "view", "product_lookup"],
-  [484, 180, 64, "Create", "create", "orders_enriched"], [552, 180, 70, "View data", "view", "orders_enriched"],
-  [197, 90, 74, "Deploy", "deploy", "kafka_to_fluss"],
+  [484, 180, 64, "Create", "create", "orders_history"], [552, 180, 70, "View data", "view", "orders_history"],
+  [197, 90, 74, "Deploy", "deploy", "enrichment"],
   [197, 230, 74, "Deploy", "deploy", "pgcdc_to_fluss"],
-  [527, 91, 74, "Deploy", "deploy", "enrichment"],
+  [527, 91, 74, "Deploy", "deploy", "history"],
   [736, 184, 66, "Enable", "enable", "tiering"],        [808, 184, 66, "Start", "start", "tiering"],
   [768, 432, 74, "Deploy", "deploy", "revenue"],
   [997, 118, 90, "View data", "view", "lake"],
@@ -653,7 +654,7 @@ const LINKS = { minio: [9001, "/"], trino: [8978, "/"], grafana: [3000, "/d/stre
                 // the sources themselves: the Kafka topic, and PostgreSQL through CloudBeaver's connection
                 kafka_ui: [8082, "/ui/clusters/streamhouse/all-topics/orders_log/messages"], cloudbeaver: [8978, "/"],
                 // the Iceberg table, in the editor's own Lakehouse browser (Polaris has no UI)
-                lakehouse: [8084, "/lake?table=orders.orders_enriched"] };
+                lakehouse: [8084, "/lake?table=orders.orders_history"] };
 const SVGNS = "http://www.w3.org/2000/svg";
 // Lab 5's boxes, arrows and buttons: optional, shown only when the attendee switches them on.
 const OPT_TARGETS = new Set(["revenue", "revenue_1m", "grafana"]);
@@ -668,7 +669,7 @@ function drawPills() {
     p.innerHTML = `<rect x="${x}" y="${y}" width="${w}" height="20" rx="10"/><text x="${x + w / 2}" y="${y + 14}" text-anchor="middle"></text>`;
     p.querySelector("text").textContent = label;
     const where = { kafka_ui: "the orders_log topic in Kafbat UI", cloudbeaver: "product_catalog in CloudBeaver (PostgreSQL — shop)",
-                    lakehouse: "orders_enriched in the Lakehouse browser: schema, snapshots, files" };
+                    lakehouse: "orders_history in the Lakehouse browser: schema, snapshots, files" };
     const tip = { lakehouse: "Open in the Lakehouse browser" };
     if (where[target]) {   // View source: a round icon button, a magnifying glass, with a tooltip
       p.querySelector("text").remove();
@@ -694,8 +695,8 @@ function setPill(p, label, cls, aria) {
 // ── Status → diagram ─────────────────────────────────────────────────────────
 const STATE_LABEL = { inactive: "not created", ready: "created", starting: "starting", live: "live",
                       idle: "not deployed", running: "running", failing: "restarting" };
-const NODE_KIND = { kafka: "SOURCE", product_catalog: "SOURCE", orders_log: "FLUSS LOG", product_lookup: "FLUSS PK",
-                    orders_enriched: "FLUSS LOG", revenue_1m: "POSTGRES", lake: "ICEBERG", tiering: "FLINK JOB", union: "FLINK QUERY",
+const NODE_KIND = { kafka: "SOURCE", product_catalog: "SOURCE", orders: "FLUSS PK", product_lookup: "FLUSS PK",
+                    orders_history: "FLUSS LOG", revenue_1m: "POSTGRES", lake: "ICEBERG", tiering: "FLINK JOB", union: "FLINK QUERY",
                     iceberg_flink: "FLINK + ICEBERG" };
 
 function paint() {
@@ -717,20 +718,20 @@ function paint() {
     const head = st === "running" ? "head-ok" : st === "failing" ? "head-err" : "head";
     g.querySelectorAll("[marker-end]").forEach(el => el.setAttribute("marker-end", `url(#${head})`));
   }
-  for (const n of ["kafka", "product_catalog", "orders_log", "product_lookup", "orders_enriched"]) {
+  for (const n of ["kafka", "product_catalog", "orders", "product_lookup", "orders_history"]) {
     const exists = status.nodes[n].exists;
     setPill(pill("create", n), exists ? "✓ Created" : "Create", exists ? "off" : "primary",
             exists ? `${n} is created` : `Create ${n}`);
   }
-  for (const n of ["kafka", "product_catalog", "orders_log", "product_lookup", "orders_enriched", "revenue_1m"])
+  for (const n of ["kafka", "product_catalog", "orders", "product_lookup", "orders_history", "revenue_1m"])
     setPill(pill("view", n), "View data", status.nodes[n].exists ? "" : "off", `View the data of ${n}`);
-  setPill(pill("view", "lake"), "View data", status.nodes.lake.state === "inactive" ? "off" : "", "View orders_enriched in Iceberg");
+  setPill(pill("view", "lake"), "View data", status.nodes.lake.state === "inactive" ? "off" : "", "View orders_history in Iceberg");
   const ice = status.nodes.iceberg_flink.exists;
   setPill(pill("create", "iceberg_flink"), ice ? "✓ Created" : "Create", ice ? "off" : "primary",
           ice ? "The iceberg catalog is registered" : "Create the iceberg catalog in Flink");
   setPill(pill("view", "iceberg_flink"), "View data", ice ? "" : "off", "Time travel through the iceberg catalog");
   setPill(pill("view", "union"), "View data", status.nodes.union.exists ? "" : "off", "Run the union read");
-  for (const e of ["kafka_to_fluss", "pgcdc_to_fluss", "enrichment", "revenue"]) {
+  for (const e of ["pgcdc_to_fluss", "enrichment", "history", "revenue"]) {
     const s = status.edges[e];
     const n = s.jobs.length;
     if (s.state === "running") setPill(pill("deploy", e), n > 1 ? `● Running ×${n}` : "● Running", "running", `${e} is running`);
@@ -740,7 +741,7 @@ function paint() {
   }
   const on = status.edges.tiering.state === "running";
   setPill(pill("enable", "tiering"), on ? "✓ Enabled" : "Enable", on ? "off" : status.edges.tiering.ready ? "primary" : "off",
-          on ? "Tiering is enabled on orders_enriched" : "Enable tiering on orders_enriched");
+          on ? "Tiering is enabled on orders_history" : "Enable tiering on orders_history");
   const tj = status.tiering?.job?.state;
   setPill(pill("start", "tiering"), tj === "RUNNING" ? "● Running" : tj ? "… Starting" : "Start",
           tj ? "running" : status.tiering?.available ? "primary" : "off", "Start the tiering service");
@@ -811,23 +812,23 @@ async function ensureSession() {
 const ABOUT = {
   kafka: "The order events the generator is already publishing to the Kafka topic. Creating this table registers the topic in Flink as orders_log_kafka. It lives in the session's in-memory catalog: a new session needs it created again.",
   product_catalog: "The shop's 500 products, in its own PostgreSQL database (shop). Creating this table registers them in Flink as product_catalog_cdc, read through change data capture as cdc_user. It lives in the session's in-memory catalog: a new session needs it created again.",
-  orders_log: "A Fluss Log table: an ordered, append-only store of every order event, written by kafka-to-fluss.",
+  orders: "A Fluss primary-key table: the current state of every order, one row per order_id, updated in place by product-enrichment with each new status. Every update also lands in its changelog, orders$changelog.",
   product_lookup: "A Fluss primary-key table: one row per product, kept in sync with PostgreSQL by pgcdc-to-fluss.",
-  orders_enriched: "A Fluss Log table of order events enriched with product details. The table that is tiered to Iceberg.",
+  orders_history: "A Fluss Log table: every status event of every order, enriched with product details, written by order-history from orders$changelog. The table that is tiered to Iceberg.",
   revenue_1m: "The data warehouse: a PostgreSQL server of its own (postgres-dwh, database dwh), separate from the shop's. revenue_1m is pre-created there and reached through the postgres JDBC catalog as dwh_user, which sees only the warehouse. revenue-analytics-sink upserts one row per 1-minute window and category; Grafana reads it.",
-  lake: "orders_enriched as an Iceberg table, catalogued by Apache Polaris: one snapshot per tiering commit, read through Fluss's $lake view. The magnifying glass opens it in the Lakehouse browser: schema, snapshots and the files of each snapshot.",
+  lake: "orders_history as an Iceberg table, catalogued by Apache Polaris: one snapshot per tiering commit, read through Fluss's $lake view. The magnifying glass opens it in the Lakehouse browser: schema, snapshots and the files of each snapshot.",
   iceberg_flink_create: "Registers Polaris — the Iceberg REST catalog — in Flink as the catalog iceberg, logging in with OAuth client credentials, so Flink reads the Iceberg tables directly, with no Fluss in the path. It is kept by the CatalogStore, like fluss and postgres: it survives a new session. The SHOW TABLES after it lists what Polaris holds; it fails until tiering has created the orders namespace.",
-  iceberg_flink: "Flink reading orders_enriched straight from Iceberg, through the iceberg catalog: no Fluss in the path. Iceberg keeps every snapshot, so the query can travel back to one with an OPTIONS('snapshot-id') hint. The oldest snapshot's id is filled in for you.",
-  union: "A Flink query of orders_enriched that reads both tiers as one table: the history already in Iceberg, then the fresh rows still only in Fluss. Compare it with Iceberg alone ($lake): the union read has more rows and a newer latest_event.",
+  iceberg_flink: "Flink reading orders_history straight from Iceberg, through the iceberg catalog: no Fluss in the path. Iceberg keeps every snapshot, so the query can travel back to one with an OPTIONS('snapshot-id') hint. The oldest snapshot's id is filled in for you.",
+  union: "A Flink query of orders_history that reads both tiers as one table: the history already in Iceberg, then the fresh rows still only in Fluss. Compare it with Iceberg alone ($lake): the union read has more rows and a newer latest_event.",
   tiering: "The Fluss Datalake Tiering Service: one Flink job that commits every opted-in Fluss table to Iceberg. It is uploaded and ready; start it here.",
-  kafka_to_fluss: "Reads every event from the Kafka topic and appends it to fluss.orders.orders_log.",
   pgcdc_to_fluss: "Snapshots product_catalog, then streams every change into fluss.orders.product_lookup.",
-  enrichment: "A lookup join: each order event looks up its product in product_lookup and is written, enriched, to orders_enriched.",
-  revenue: "Aggregates orders_enriched into 1-minute windows per category and upserts them into PostgreSQL revenue_1m.",
-  enable: "An ALTER TABLE, not a job: it opts orders_enriched into tiering. The tiering service picks it up on its next round.",
+  enrichment: "Reads the order events straight from the Kafka topic, looks up each one's product in product_lookup (a lookup join), and upserts the enriched order into orders: one row per order, its latest status.",
+  history: "Reads orders$changelog, the changelog of the orders PK table, and appends every insert and update_after to orders_history: one row per status event.",
+  revenue: "Aggregates orders_history into 1-minute windows per category and upserts them into PostgreSQL revenue_1m.",
+  enable: "An ALTER TABLE, not a job: it opts orders_history into tiering. The tiering service picks it up on its next round.",
 };
-const EDGE_FROM = { kafka_to_fluss: ["kafka"], pgcdc_to_fluss: ["product_catalog"], enrichment: ["orders_log", "product_lookup"], revenue: ["orders_enriched"] };
-const EDGE_TO = { kafka_to_fluss: "orders_log", pgcdc_to_fluss: "product_lookup", enrichment: "orders_enriched", revenue: "revenue_1m" };
+const EDGE_FROM = { pgcdc_to_fluss: ["product_catalog"], enrichment: ["kafka", "product_lookup"], history: ["orders"], revenue: ["orders_history"] };
+const EDGE_TO = { pgcdc_to_fluss: "product_lookup", enrichment: "orders", history: "orders_history", revenue: "revenue_1m" };
 
 let dlg = null;   // { action, target, defaultSql }
 const editor = CodeMirror.fromTextArea($("actSql"), {
@@ -854,7 +855,7 @@ function defaultSql(action, target) {
     const first = status?.nodes.iceberg_flink.firstSnapshot, q = sql.nodes.iceberg_flink.view;
     return first ? q.replace("1234567890123456789", first)
                     .replace("-- Replace the snapshot id with one from the $lake$snapshots query above.",
-                             `-- snapshot-id ${first} is orders_enriched's oldest snapshot: the table as of its first tiering commit.`) : q;
+                             `-- snapshot-id ${first} is orders_history's oldest snapshot: the table as of its first tiering commit.`) : q;
   }
   if (action === "view") return sql.nodes[target]?.view || "";
   if (action === "create") return sql.nodes[target]?.create || "";
@@ -869,11 +870,11 @@ function openDialog(action, target) {
   $("actResults").replaceChildren();
   editor.setValue(dlg.defaultSql);
   $("actSqlWrap").hidden = action === "start";
-  const title = action === "deploy" ? target.replace(/_/g, "-").replace("enrichment", "product-enrichment").replace("revenue", "revenue-analytics-sink")
-              : action === "enable" ? "Enable tiering · orders_enriched"
+  const title = action === "deploy" ? target.replace(/_/g, "-").replace("enrichment", "product-enrichment").replace(/^history$/, "order-history").replace("revenue", "revenue-analytics-sink")
+              : action === "enable" ? "Enable tiering · orders_history"
               : action === "start" ? "Tiering service"
-              : target === "lake" ? "orders_enriched in Iceberg"
-              : target === "union" ? "Union read · orders_enriched"
+              : target === "lake" ? "orders_history in Iceberg"
+              : target === "union" ? "Union read · orders_history"
               : target === "iceberg_flink" ? "Flink + Iceberg · time travel"
               : target === "kafka" ? "Kafka · orders_log topic"
               : target === "product_catalog" ? "PostgreSQL · product_catalog"
@@ -897,7 +898,7 @@ function refreshDialog() {
   const jobLink = j => `<a target="_blank" href="${location.protocol}//${host}:8081/#/job/running/${j.jid}/overview">${esc(j.name)} · ${j.jid.slice(0, 8)}</a>`;
   if (action === "view") {
     buttons.push(btn("▶ Run", "primary", () => runSql(editor.getValue()), !node?.exists && target !== "lake"));
-    if (!node?.exists && target === "union") notes.push(["Create orders_enriched first: the union read is a query of it.", ""]);
+    if (!node?.exists && target === "union") notes.push(["Create orders_history first: the union read is a query of it.", ""]);
     else if (!node?.exists && target === "iceberg_flink") notes.push(["Create the iceberg catalog first: the Create button on this box.", ""]);
     else if (target === "iceberg_flink" && !node.firstSnapshot) notes.push(["Iceberg has no snapshot yet: enable and start tiering, then wait for the first commit. Until then the snapshot id below is a placeholder.", ""]);
     else if (!node?.exists && target !== "lake") notes.push(["This table does not exist yet: create it first.", ""]);
@@ -918,20 +919,20 @@ function refreshDialog() {
       buttons.push(btn(`View ${EDGE_TO[target]}`, "", () => openDialog("view", EDGE_TO[target])));
     } else {
       if (missing.length) notes.push([`Create ${missing.join(" and ")} first.`, "err"]);
-      if (target === "kafka_to_fluss" && status.nodes.orders_log.state !== "inactive")
-        notes.push(["It reads the topic from the earliest offset: if this job ran before, those events land in orders_log again.", ""]);
+      if (target === "enrichment" && status.nodes.orders.state !== "inactive")
+        notes.push(["It reads the topic from the earliest offset: if this job ran before, every event is written to orders again, and order-history records each status a second time in orders_history.", ""]);
       buttons.push(btn("▶ Deploy job", "primary", () => runSql(editor.getValue()), missing.length > 0));
     }
   } else if (action === "enable") {
     const on = status.edges.tiering.state === "running";
-    if (on) notes.push(["Tiering is enabled on orders_enriched.", "ok"]);
-    if (!status.nodes.orders_enriched.exists) notes.push(["Create orders_enriched first.", "err"]);
+    if (on) notes.push(["Tiering is enabled on orders_history.", "ok"]);
+    if (!status.nodes.orders_history.exists) notes.push(["Create orders_history first.", "err"]);
     if (!status.tiering?.job) notes.push(["The tiering service is not running yet: Start it too, or nothing is committed.", ""]);
-    buttons.push(btn(on ? "✓ Enabled" : "Enable tiering", "primary", () => runSql(editor.getValue()), on || !status.nodes.orders_enriched.exists));
+    buttons.push(btn(on ? "✓ Enabled" : "Enable tiering", "primary", () => runSql(editor.getValue()), on || !status.nodes.orders_history.exists));
   } else if (action === "start") {
     const j = status.tiering?.job;
     if (j) notes.push([`Running: ${jobLink({ jid: j.id, name: "Fluss Lake Tiering Service" })} (${j.state}).`, "ok", true]);
-    else if (status.edges.tiering.state !== "running") notes.push(["Also Enable tiering on orders_enriched, or the service has nothing to commit.", ""]);
+    else if (status.edges.tiering.state !== "running") notes.push(["Also Enable tiering on orders_history, or the service has nothing to commit.", ""]);
     buttons.push(btn(j ? "● Running" : "▶ Start tiering service", "primary", startTiering, !!j || !status.tiering?.available));
   }
   $("actNotes").replaceChildren(...notes.map(([t, cls, html]) => {
@@ -1282,48 +1283,47 @@ if (stepsPos?.collapsed) setCollapsed(true);
 // is done once its pop-up was opened, remembered per session. On or off from the header or
 // the URL (?mode=guided | ?mode=explore).
 const GUIDE = [
-  { a: "create", t: "orders_log", li: 0, lab: "Lab 1 · Steps 1–2", title: "Create the Fluss table orders_log",
-    what: "Registers the <b>fluss</b> catalog in Flink, creates the <b>orders</b> database, and in it a <b>Log table</b>: an append-only, ordered store for every order event.",
-    look: "The box goes from dashed to solid: the table exists, still empty.",
-    done: s => s.nodes.orders_log.exists },
-  { a: "create", t: "kafka", li: 0, lab: "Lab 1 · Step 3", title: "Register the Kafka source",
-    what: "Describes the <b>orders_log</b> topic to Flink as the table <b>orders_log_kafka</b>: JSON, with event time and a 5 s watermark. Nothing is read yet — a table is only a definition.",
+  { a: "create", t: "kafka", li: 0, lab: "Lab 1 · Step 2", title: "Register the Kafka source",
+    what: "Describes the <b>orders_log</b> topic to Flink as the table <b>orders_log_kafka</b>: JSON, with event time and a 5 s watermark. Nothing is read yet, and nothing is copied: the events stay in Kafka.",
     look: "The Kafka box turns green: the generator has been publishing all along.",
     done: s => s.nodes.kafka.exists },
-  { a: "deploy", t: "kafka_to_fluss", li: 0, lab: "Lab 1 · Step 4", title: "Deploy kafka-to-fluss",
-    what: "Submits an <b>INSERT INTO … SELECT</b> as a streaming Flink job: it reads the topic from the earliest offset and appends every event to orders_log, for as long as it runs.",
-    look: "The arrow starts flowing; orders_log goes amber, then green when its first rows are confirmed.",
-    done: s => s.edges.kafka_to_fluss.state === "running",
-    until: s => s.nodes.orders_log.state === "live", wait: "orders_log turns green once Flink confirms its first rows — usually within 30 s." },
-  { a: "view", t: "orders_log", li: 0, lab: "Lab 1 · Step 5", title: "Look at the events in Fluss",
-    what: "A streaming <b>SELECT</b> on orders_log: rows keep arriving while the pop-up is open, and closing it cancels the query.",
+  { a: "view", t: "kafka", li: 0, lab: "Lab 1 · Step 2", title: "Look at the raw events in Kafka",
+    what: "A streaming <b>SELECT</b> on orders_log_kafka: Flink reads the topic directly. Rows keep arriving while the pop-up is open, and closing it cancels the query.",
     look: "Each order appears once per status it reaches: PLACED, PAID, SHIPPED, DELIVERED." },
-  { a: "create", t: "product_lookup", li: 1, lab: "Lab 2 · Step 6", title: "Create the Fluss table product_lookup",
-    what: "A <b>primary-key table</b>: one row per product, updated in place. Its key index is what makes fast lookup joins possible later.",
+  { a: "create", t: "product_lookup", li: 1, lab: "Lab 1 · Steps 1 and 3", title: "Create the Fluss table product_lookup",
+    what: "Registers the <b>fluss</b> catalog in Flink, creates the <b>orders</b> database, and in it a <b>primary-key table</b>: one row per product, updated in place. Its key index is what makes fast lookup joins possible later.",
     look: "The box turns solid.",
     done: s => s.nodes.product_lookup.exists },
-  { a: "create", t: "product_catalog", li: 1, lab: "Lab 2 · Step 7", title: "Register the PostgreSQL CDC source",
+  { a: "create", t: "product_catalog", li: 1, lab: "Lab 1 · Step 4", title: "Register the PostgreSQL CDC source",
     what: "Describes the shop's <b>product_catalog</b> as a <b>postgres-cdc</b> table: Flink reads a snapshot of the 500 products, then every insert, update and delete from the write-ahead log.",
     look: "The PostgreSQL box turns green.",
     done: s => s.nodes.product_catalog.exists },
-  { a: "deploy", t: "pgcdc_to_fluss", li: 1, lab: "Lab 2 · Step 8", title: "Deploy pgcdc-to-fluss",
+  { a: "deploy", t: "pgcdc_to_fluss", li: 1, lab: "Lab 1 · Step 5", title: "Deploy pgcdc-to-fluss",
     what: "Streams the snapshot, then every change, into product_lookup. An UPDATE in PostgreSQL becomes an update of the same key in Fluss.",
     look: "product_lookup goes amber, then green.",
     done: s => s.edges.pgcdc_to_fluss.state === "running",
     until: s => s.nodes.product_lookup.state === "live", wait: "product_lookup turns green once its first rows are confirmed." },
-  { a: "create", t: "orders_enriched", li: 2, lab: "Lab 2 · Step 9", title: "Create the Fluss table orders_enriched",
-    what: "A Log table for order events with their product's name, category and price — the table that is later tiered to Iceberg.",
-    look: "The box turns solid.",
-    done: s => s.nodes.orders_enriched.exists },
-  { a: "deploy", t: "enrichment", li: 2, lab: "Lab 2 · Step 10", title: "Deploy product-enrichment",
-    what: "A <b>lookup join</b>: each order event looks up its product in product_lookup <i>as of now</i> and is written, enriched, to orders_enriched. No join state builds up in Flink: the lookup goes to Fluss's key index.",
-    look: "Both arrows into orders_enriched start flowing; the box goes amber, then green.",
+  { a: "create", t: "orders", li: 2, lab: "Lab 2 · Step 6", title: "Create orders and orders_history",
+    what: "Two Fluss tables at once: <b>orders</b>, a primary-key table holding each order's current state, and <b>orders_history</b>, a Log table that will hold every status event — the table later tiered to Iceberg.",
+    look: "Both boxes turn solid.",
+    done: s => s.nodes.orders.exists && s.nodes.orders_history.exists },
+  { a: "deploy", t: "enrichment", li: 2, lab: "Lab 2 · Step 7", title: "Deploy product-enrichment",
+    what: "Reads the order events <b>straight from Kafka</b> and does a <b>lookup join</b>: each event looks up its product in product_lookup <i>as of now</i>, and the enriched order is upserted into orders. No join state builds up in Flink: the lookup goes to Fluss's key index.",
+    look: "Both arrows into orders start flowing; the box goes amber, then green.",
     done: s => s.edges.enrichment.state === "running",
-    until: s => s.nodes.orders_enriched.state === "live", wait: "orders_enriched turns green once its first rows are confirmed." },
-  { a: "view", t: "orders_enriched", li: 2, lab: "Lab 2 · Step 10", title: "Look at the enriched events",
-    what: "A streaming SELECT on orders_enriched.",
-    look: "Every event now carries product_name, category and unit_price." },
-  { a: "enable", t: "tiering", li: 3, lab: "Lab 3 · Step 11", title: "Opt orders_enriched in to tiering",
+    until: s => s.nodes.orders.state === "live", wait: "orders turns green once its first rows are confirmed." },
+  { a: "view", t: "orders", li: 2, lab: "Lab 2 · Step 7", title: "Look at the current state of every order",
+    what: "A streaming SELECT on the orders PK table. A streaming read of a PK table is a changelog: an order's row is updated in place as its status moves on.",
+    look: "Every row carries product_name, category and unit_price, and one order never shows twice." },
+  { a: "deploy", t: "history", li: 2, lab: "Lab 2 · Step 9", title: "Deploy order-history",
+    what: "Reads <b>orders$changelog</b> — every insert, update_before and update_after the orders table has seen — and appends the inserts and update_afters to orders_history: one row per status event.",
+    look: "The arrow into orders_history starts flowing; the box goes amber, then green.",
+    done: s => s.edges.history.state === "running",
+    until: s => s.nodes.orders_history.state === "live", wait: "orders_history turns green once its first rows are confirmed." },
+  { a: "view", t: "orders_history", li: 2, lab: "Lab 2 · Step 10", title: "Look at the order history",
+    what: "A streaming SELECT on orders_history.",
+    look: "Each order appears once per status it reached, where orders has a single row for it." },
+  { a: "enable", t: "tiering", li: 3, lab: "Lab 3 · Step 11", title: "Opt orders_history in to tiering",
     what: "An <b>ALTER TABLE</b>, not a job: <code>'table.datalake.enabled' = 'true'</code> tells Fluss to copy this table to the lake.",
     look: "The “opt in” arrow lights up. Nothing is copied until the tiering service runs.",
     done: s => s.edges.tiering.state === "running" },
@@ -1333,7 +1333,7 @@ const GUIDE = [
     done: s => s.tiering?.job?.state === "RUNNING",
     until: s => s.nodes.lake.state === "live", wait: "Polaris turns green after the first commit — about a minute (one checkpoint, every 30 s, plus the write)." },
   { a: "view", t: "lake", li: 3, lab: "Lab 3", title: "See the Iceberg snapshots",
-    what: "Lists orders_enriched's Iceberg snapshots through Fluss's <b>$lake</b> view: one per tiering commit.",
+    what: "Lists orders_history's Iceberg snapshots through Fluss's <b>$lake</b> view: one per tiering commit.",
     look: "A new snapshot appears about every 30 s while the service runs." },
   { a: "view", t: "union", li: 4, lab: "Lab 4 · Step 15", title: "Run the union read",
     what: "Two counts side by side: Iceberg alone (<b>$lake</b>), and the table as Flink reads it by default — Iceberg's history <b>plus</b> the rows still only in Fluss.",
@@ -1343,10 +1343,10 @@ const GUIDE = [
     look: "The Flink · Iceberg box turns solid.",
     done: s => s.nodes.iceberg_flink.exists },
   { a: "view", t: "iceberg_flink", li: 5, lab: "Lab 4 · Step 18 bonus", title: "Time travel to the first snapshot",
-    what: "Reads orders_enriched as of its <b>oldest snapshot</b>, with an OPTIONS('snapshot-id') hint. The id is filled in for you.",
+    what: "Reads orders_history as of its <b>oldest snapshot</b>, with an OPTIONS('snapshot-id') hint. The id is filled in for you.",
     look: "Fewer events than now: the table as it was at the first commit." },
   { a: "deploy", t: "revenue", li: 6, opt: true, lab: "Lab 5 · Step 19", title: "Deploy revenue-analytics-sink",
-    what: "1-minute <b>TUMBLE</b> windows per category over orders_enriched, upserted into the data warehouse's <b>revenue_1m</b> through the postgres JDBC catalog. It starts with the history (from Iceberg), then keeps up live.",
+    what: "1-minute <b>TUMBLE</b> windows per category over orders_history, upserted into the data warehouse's <b>revenue_1m</b> through the postgres JDBC catalog. It starts with the history (from Iceberg), then keeps up live.",
     look: "Revenue analytics turns green; revenue_1m follows when rows are confirmed.",
     done: s => s.edges.revenue.state === "running",
     until: s => s.nodes.revenue_1m.state === "live", wait: "revenue_1m turns green once a window is written — past windows right away, then one per minute." },
@@ -1362,13 +1362,13 @@ const ACTION_TIP = {
   create: "Opens the CREATE statement. Edit it if you like, then run it.",
   view: "Opens a query of this table and shows its rows live. Closing the pop-up cancels the query.",
   deploy: "Opens the job's INSERT INTO statement; Deploy submits it as a long-running Flink job.",
-  enable: "Opens the ALTER TABLE that opts orders_enriched in to tiering.",
+  enable: "Opens the ALTER TABLE that opts orders_history in to tiering.",
   start: "Starts the tiering service's Flink job from its uploaded JAR.",
   open: "Opens this tool in a new tab.",
 };
 const NODE_TIP = {
   revenue_job: ["Revenue analytics", ABOUT.revenue],
-  minio: ["MinIO", "S3-compatible object storage: Iceberg's Parquet data files and metadata. The box counts the Parquet files of orders_enriched."],
+  minio: ["MinIO", "S3-compatible object storage: Iceberg's Parquet data files and metadata. The box counts the Parquet files of orders_history."],
   trino: ["Trino", "A SQL engine reading the lakehouse catalog: the Iceberg tables, with no Flink or Fluss involved. Open it through CloudBeaver."],
   grafana: ["Grafana", "The Order Analytics dashboard, reading revenue_1m from the data warehouse."],
   tiering: ["Tiering service", ABOUT.tiering],
@@ -1376,10 +1376,10 @@ const NODE_TIP = {
   commits: ["Commits", "Each checkpoint, the tiering service writes the new rows as Parquet and commits them as an Iceberg snapshot."],
   tiering_edge: ["Opt in", ABOUT.enable],
 };
-const NODE_NAME = { kafka: "Kafka · orders_log topic", product_catalog: "PostgreSQL · product_catalog", orders_log: "fluss.orders.orders_log",
-  product_lookup: "fluss.orders.product_lookup", orders_enriched: "fluss.orders.orders_enriched", revenue_1m: "PostgreSQL · revenue_1m",
-  union: "Union read", iceberg_flink: "Flink · Iceberg", kafka_to_fluss: "kafka-to-fluss", pgcdc_to_fluss: "pgcdc-to-fluss",
-  enrichment: "product-enrichment", revenue: "revenue-analytics-sink" };
+const NODE_NAME = { kafka: "Kafka · orders_log topic", product_catalog: "PostgreSQL · product_catalog", orders: "fluss.orders.orders",
+  product_lookup: "fluss.orders.product_lookup", orders_history: "fluss.orders.orders_history", revenue_1m: "PostgreSQL · revenue_1m",
+  union: "Union read", iceberg_flink: "Flink · Iceberg", pgcdc_to_fluss: "pgcdc-to-fluss",
+  enrichment: "product-enrichment", history: "order-history", revenue: "revenue-analytics-sink" };
 
 const seenKey = () => `pipeline.guide.seen.${(session || "").slice(0, 8)}`;
 function seenSet() { try { return new Set(JSON.parse(store.get(seenKey()) || "[]")); } catch { return new Set(); } }

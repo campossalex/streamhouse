@@ -3,12 +3,12 @@
 # Runs INSIDE the sql-client container, where it is mounted at /opt/submit.sh:
 #
 #   docker compose exec sql-client /opt/submit.sh                 all of them, in order
-#   docker compose exec sql-client /opt/submit.sh kafka cdc       some, by name
+#   docker compose exec sql-client /opt/submit.sh cdc enrich      some, by name
 #
 # Names, in lab order:
-#   kafka    jobs/10_kafka_to_fluss.sql   Lab 1   Kafka orders_log -> fluss.orders.orders_log
-#   cdc      jobs/20_pgcdc_to_fluss.sql   Lab 2   Postgres CDC     -> fluss.orders.product_lookup
-#   enrich   jobs/30_enrichment.sql       Lab 2   lookup join      -> fluss.orders.orders_enriched
+#   cdc      jobs/20_pgcdc_to_fluss.sql   Lab 1   Postgres CDC     -> fluss.orders.product_lookup
+#   enrich   jobs/30_enrichment.sql       Lab 2   Kafka ⋈ lookup   -> fluss.orders.orders (PK)
+#   history  jobs/40_order_history.sql    Lab 2   orders$changelog -> fluss.orders.orders_history
 #   lake     lake/enable_tiering.sql      Lab 3   ALTER TABLE ... 'table.datalake.enabled' (not a job)
 #   revenue  jobs/50_revenue.sql          Lab 5   TUMBLE 1 min     -> Postgres revenue_1m
 #
@@ -26,7 +26,7 @@ set -euo pipefail
 readonly SQL_DIR=/opt/sql
 
 JOBS=("$@")
-[ ${#JOBS[@]} -eq 0 ] && JOBS=(kafka cdc enrich lake revenue)
+[ ${#JOBS[@]} -eq 0 ] && JOBS=(cdc enrich history lake revenue)
 
 WORK="$(mktemp -d /tmp/pipeline.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
@@ -42,9 +42,9 @@ done
 
 job_file() {
   case "$1" in
-    kafka)   echo "$SQL_DIR/jobs/10_kafka_to_fluss.sql" ;;
     cdc)     echo "$SQL_DIR/jobs/20_pgcdc_to_fluss.sql" ;;
     enrich)  echo "$SQL_DIR/jobs/30_enrichment.sql" ;;
+    history) echo "$SQL_DIR/jobs/40_order_history.sql" ;;
     lake)    echo "$SQL_DIR/lake/enable_tiering.sql" ;;
     revenue) echo "$SQL_DIR/jobs/50_revenue.sql" ;;
     *)       return 1 ;;
@@ -56,7 +56,7 @@ FAILED=""
 submit_one() {
   local name="$1" file out
   if ! file="$(job_file "$name")"; then
-    echo "unknown job '$name' (expected: kafka, cdc, enrich, lake, revenue)" >&2
+    echo "unknown job '$name' (expected: cdc, enrich, history, lake, revenue)" >&2
     FAILED="$FAILED $name"
     return
   fi

@@ -138,22 +138,24 @@ RESET 'pipeline.name';
 #   ("explore", section prefix)    a section of explore.sql
 #   ("note", sql)                  guidance with nothing to run
 MENU = [
-    ("Lab 1 · Kafka → Fluss", [
+    ("Lab 1 · Sources", [
         ("Step 1 · the Fluss catalog", ("ddl", "01_fluss.sql", "Step 1:")),
-        ("Step 2 · database + orders_log", ("ddl", "01_fluss.sql", "Step 2:")),
-        ("Step 3 · the Kafka source table", ("ddl", "02_sources.sql", "Step 3:")),
-        ("Step 4 · job: kafka-to-fluss", ("job", "10_kafka_to_fluss.sql")),
-        ("Step 5 · events landing in Fluss", ("explore", "Lab 1, Step 5: events landing")),
-        ("Step 5 · the demo order's history", ("explore", "Lab 1, Step 5: the demo order")),
+        ("Step 2 · the Kafka source table", ("ddl", "02_sources.sql", "Step 2:")),
+        ("Step 2 · the raw events in Kafka", ("explore", "Lab 1, Step 2:")),
+        ("Step 3 · database + product_lookup (PK table)", ("ddl", "01_fluss.sql", "Step 3:")),
+        ("Step 4 · the postgres-cdc source table", ("ddl", "02_sources.sql", "Step 4:")),
+        ("Step 5 · job: pgcdc-to-fluss", ("job", "20_pgcdc_to_fluss.sql")),
+        ("Step 5 · products replicated", ("explore", "Lab 1, Step 5:")),
     ]),
-    ("Lab 2 · Product enrichment", [
-        ("Step 6 · product_lookup (PK table)", ("ddl", "01_fluss.sql", "Step 6:")),
-        ("Step 7 · the postgres-cdc source table", ("ddl", "02_sources.sql", "Step 7:")),
-        ("Step 8 · job: pgcdc-to-fluss", ("job", "20_pgcdc_to_fluss.sql")),
-        ("Step 8 · products replicated", ("explore", "Lab 2, Step 8:")),
-        ("Step 9 · orders_enriched (Log table)", ("ddl", "01_fluss.sql", "Step 9:")),
-        ("Step 10 · job: product-enrichment", ("job", "30_enrichment.sql")),
-        ("Step 10 · enriched events", ("explore", "Lab 2, Step 10:")),
+    ("Lab 2 · Enrichment, current state and history", [
+        ("Step 6 · orders (PK table) + orders_history (Log table)", ("ddl", "01_fluss.sql", "Step 6:")),
+        ("Step 7 · job: product-enrichment", ("job", "30_enrichment.sql")),
+        ("Step 7 · the current state of every order", ("explore", "Lab 2, Step 7: the current state")),
+        ("Step 7 · one order, by key", ("explore", "Lab 2, Step 7: one order")),
+        ("Step 8 · the changelog", ("explore", "Lab 2, Step 8:")),
+        ("Step 9 · job: order-history", ("job", "40_order_history.sql")),
+        ("Step 10 · the order history", ("explore", "Lab 2, Step 10: the order history")),
+        ("Step 10 · the demo order's history", ("explore", "Lab 2, Step 10: the demo order")),
     ]),
     ("Lab 3 · Tiering to Iceberg", [
         ("Step 11 · enable tiering", ("explore", "Lab 3, Step 11:")),
@@ -612,17 +614,17 @@ def catalog(session):
 NODES = {
     "kafka":           {"table": (BUILTIN_CATALOG, "default_database", "orders_log_kafka"), "source": True},
     "product_catalog": {"table": (BUILTIN_CATALOG, "default_database", "product_catalog_cdc"), "source": True},
-    "orders_log":      {"table": ("fluss", "orders", "orders_log"), "feed": "kafka_to_fluss"},
     "product_lookup":  {"table": ("fluss", "orders", "product_lookup"), "feed": "pgcdc_to_fluss"},
-    "orders_enriched": {"table": ("fluss", "orders", "orders_enriched"), "feed": "enrichment"},
+    "orders":          {"table": ("fluss", "orders", "orders"), "feed": "enrichment"},
+    "orders_history":  {"table": ("fluss", "orders", "orders_history"), "feed": "history"},
     "revenue_1m":      {"table": ("postgres", "dwh", "revenue_1m"), "listed": "public.revenue_1m",
                         "feed": "revenue", "precreated": True},
 }
 EDGES = {
-    "kafka_to_fluss": {"from": ["kafka"], "to": "orders_log", "file": "jobs/10_kafka_to_fluss.sql"},
     "pgcdc_to_fluss": {"from": ["product_catalog"], "to": "product_lookup", "file": "jobs/20_pgcdc_to_fluss.sql"},
-    "enrichment":     {"from": ["orders_log", "product_lookup"], "to": "orders_enriched", "file": "jobs/30_enrichment.sql"},
-    "revenue":        {"from": ["orders_enriched"], "to": "revenue_1m", "file": "jobs/50_revenue.sql"},
+    "enrichment":     {"from": ["kafka", "product_lookup"], "to": "orders", "file": "jobs/30_enrichment.sql"},
+    "history":        {"from": ["orders"], "to": "orders_history", "file": "jobs/40_order_history.sql"},
+    "revenue":        {"from": ["orders_history"], "to": "revenue_1m", "file": "jobs/50_revenue.sql"},
 }
 # Pre-created on page load: revenue_1m already exists in the warehouse (postgres-dwh), so Flink only needs
 # the postgres catalog. The two sources are not: attendees create them from their boxes.
@@ -633,8 +635,8 @@ BOOTSTRAP_FILES = ["ddl/03_postgres.sql"]
 # source tables: they live in the in-memory default catalog. So a browser session gets
 # them too — the same IF NOT EXISTS DDL — once the job reading each one is running.
 SOURCES = {   # box -> (its DDL section, the arrow whose job reads it)
-    "kafka": (("ddl/02_sources.sql", "Step 3:"), "kafka_to_fluss"),
-    "product_catalog": (("ddl/02_sources.sql", "Step 7:"), "pgcdc_to_fluss"),
+    "kafka": (("ddl/02_sources.sql", "Step 2:"), "enrichment"),
+    "product_catalog": (("ddl/02_sources.sql", "Step 4:"), "pgcdc_to_fluss"),
 }
 
 
@@ -673,28 +675,28 @@ def pipeline_sql():
     enable = split_statements(read_sql("lake/enable_tiering.sql"))[0]
     return jsonify({
         "nodes": {
-            "kafka": {"create": section("ddl/02_sources.sql", "Step 3:"),
+            "kafka": {"create": section("ddl/02_sources.sql", "Step 2:"),
                       "view": view("orders_log_kafka", "The raw order events on the Kafka topic. A streaming read: it keeps going until you cancel or close.")},
-            "product_catalog": {"create": section("ddl/02_sources.sql", "Step 7:"),
+            "product_catalog": {"create": section("ddl/02_sources.sql", "Step 4:"),
                                 "view": view("product_catalog_cdc", "PostgreSQL's product_catalog, read through CDC: the snapshot, then every change.")},
-            "orders_log": {"create": catalog + "\n" + section("ddl/01_fluss.sql", "Step 2:"),
-                           "view": view("fluss.orders.orders_log", "Every order event, as kafka-to-fluss writes it.")},
-            "product_lookup": {"create": catalog + "\n" + database + "\n" + section("ddl/01_fluss.sql", "Step 6:"),
+            "product_lookup": {"create": catalog + "\n" + section("ddl/01_fluss.sql", "Step 3:"),
                                "view": view("fluss.orders.product_lookup", "One row per product, kept in sync with PostgreSQL by pgcdc-to-fluss.")},
-            "orders_enriched": {"create": catalog + "\n" + database + "\n" + section("ddl/01_fluss.sql", "Step 9:"),
-                                "view": view("fluss.orders.orders_enriched", "Order events joined with product details. Once tiered, this is a union read: Iceberg first, then Fluss.")},
+            "orders": {"create": catalog + "\n" + database + "\n" + section("ddl/01_fluss.sql", "Step 6:"),
+                       "view": view("fluss.orders.orders", "The current state of every order: one row per order, updated in place by product-enrichment. A streaming read of a PK table is a changelog.")},
+            "orders_history": {"create": catalog + "\n" + database + "\n" + section("ddl/01_fluss.sql", "Step 6:"),
+                               "view": view("fluss.orders.orders_history", "Every status event of every order, from orders$changelog. Once tiered, this is a union read: Iceberg first, then Fluss.")},
             "revenue_1m": {"view": "-- revenue_1m in the data warehouse (postgres-dwh), through the postgres catalog: a bounded read, newest window first.\n"
                                    "SET 'execution.runtime-mode' = 'batch';\n"
                                    "SELECT * FROM postgres.dwh.revenue_1m ORDER BY window_start DESC, category;\n"
                                    "SET 'execution.runtime-mode' = 'streaming';\n"},
-            "lake": {"view": "-- orders_enriched in Iceberg, through Fluss's $lake view: its snapshots.\n" + snapshots},
+            "lake": {"view": "-- orders_history in Iceberg, through Fluss's $lake view: its snapshots.\n" + snapshots},
             "iceberg_flink": {"create": "-- Lab 4, Step 18 bonus: Polaris as a Flink catalog of its own.\n" + iceberg_catalog,
                               "view": "-- Lab 4, Step 18 bonus: time travel, read by Flink straight from Iceberg.\n" + time_travel},
             "union": {"view": "-- The union read: Iceberg's history plus Fluss's fresh rows, next to Iceberg alone.\n" + union_view},
         },
         "edges": {
             **{e: {"sql": without_header(read_sql(spec["file"])) + RESET_NAME.lstrip("\n")} for e, spec in EDGES.items()},
-            "tiering": {"sql": "-- Opt orders_enriched in: the tiering service starts committing it to Iceberg.\n" + enable + ";\n"},
+            "tiering": {"sql": "-- Opt orders_history in: the tiering service starts committing it to Iceberg.\n" + enable + ";\n"},
         },
     })
 
@@ -715,7 +717,7 @@ def pipeline_bootstrap(session):
 
 # Which table a job writes, from its plan. Matching jobs to arrows by what they write, not
 # by name, keeps an arrow lit when an attendee edits pipeline.name in the pop-up. Fluss
-# sinks print "Sink(orders.orders_log)", JDBC ones "Sink(table=[postgres.dwh.revenue_1m]".
+# sinks print "Sink(orders.orders)", JDBC ones "Sink(table=[postgres.dwh.revenue_1m]".
 SINK_FULL = re.compile(r"Sink\(table=\[([^\]]+)\]")
 SINK_SHORT = re.compile(r"Sink\(([\w$.`]+)\)")
 plan_sinks = {}
@@ -835,8 +837,8 @@ def probe_worker():
 threading.Thread(target=probe_worker, daemon=True, name="pipeline-probe").start()
 
 def lake_table():
-    """orders_enriched's Iceberg table metadata from Polaris, or None if it has none."""
-    r = polaris("GET", lake_path(LAKE_WAREHOUSE, "namespaces/orders/tables/orders_enriched"))
+    """orders_history's Iceberg table metadata from Polaris, or None if it has none."""
+    r = polaris("GET", lake_path(LAKE_WAREHOUSE, "namespaces/orders/tables/orders_history"))
     return r.json().get("metadata") if r.ok else None
 
 
@@ -947,14 +949,14 @@ def pipeline_status(session):
             state = "ready"
         nodes[n] = {"state": state, "exists": exists[n]}
 
-    # Tiering: the service, the opt-in on orders_enriched, and the Iceberg copy.
+    # Tiering: the service, the opt-in on orders_history, and the Iceberg copy.
     try:
         tiering = tiering_status()
     except (GatewayError, requests.RequestException):
         tiering = {"available": False, "job": None}
-    if exists["orders_enriched"] and not tiering_on:
-        tiering_on = datalake_enabled(session, NODES["orders_enriched"]["table"])
-    if not exists["orders_enriched"]:
+    if exists["orders_history"] and not tiering_on:
+        tiering_on = datalake_enabled(session, NODES["orders_history"]["table"])
+    if not exists["orders_history"]:
         tiering_on = False
     snapshot, files, first_snapshot = None, None, None
     try:
@@ -975,12 +977,12 @@ def pipeline_status(session):
     ice = "iceberg" in catalogs
     nodes["iceberg_flink"] = {"exists": ice, "firstSnapshot": first_snapshot,
                               "state": "inactive" if not ice else "live" if snapshot else "ready"}
-    # The union read, a consumer: possible as soon as orders_enriched exists (from Fluss
+    # The union read, a consumer: possible as soon as orders_history exists (from Fluss
     # alone), and a real union of both tiers once Iceberg has data.
-    nodes["union"] = {"exists": exists["orders_enriched"], "state":
-                      "inactive" if not exists["orders_enriched"] else "live" if snapshot else "ready"}
+    nodes["union"] = {"exists": exists["orders_history"], "state":
+                      "inactive" if not exists["orders_history"] else "live" if snapshot else "ready"}
     edges["tiering"] = {"state": "running" if tiering_on else "idle", "jobs": [],
-                        "ready": exists["orders_enriched"]}
+                        "ready": exists["orders_history"]}
     edges["commits"] = {"state": "running" if snapshot and tjob == "RUNNING" else "idle", "jobs": []}
     # MinIO: the Parquet files actually on object storage, counted by listing them.
     nodes["minio"] = {"files": files, "state":
