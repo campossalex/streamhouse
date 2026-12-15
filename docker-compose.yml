@@ -1,8 +1,7 @@
 name: streaming-lakehouse-oss
 
 # StreamHouse on open source: Apache Flink + Apache Fluss + Apache Iceberg, all in
-# Docker Compose. The open-source edition of the Ververica Platform streaming lakehouse
-# workshop: the same labs, without the platform.
+# Docker Compose: a hands-on streaming lakehouse workshop.
 #
 #   orders_log (Kafka) ─────────► lookup join ◄─ Fluss PK table ◄─ Postgres CDC
 #                                      │          (product_lookup)

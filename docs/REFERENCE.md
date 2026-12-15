@@ -1,4 +1,4 @@
-# Streaming Lakehouse (open-source edition): reference
+# Streaming Lakehouse: reference
 
 How the environment is built and why, for whoever runs or changes it. To deploy it, see
 [README.md](../README.md); for the attendee walkthrough, [WORKSHOP.md](../WORKSHOP.md).
@@ -149,9 +149,9 @@ Details worth knowing:
 
 ## The tiering service: deployed, then started
 
-In the VVP edition the tiering service is a Deployment that attendees open and click
-**Start** on. Flink has no stopped deployments — a job either runs or does not exist —
-so this edition splits it the nearest way it can:
+Attendees should be able to see the tiering service ready to go and click **Start** on it.
+Flink has no stopped deployments — a job either runs or does not exist — so this workshop
+splits it the nearest way it can:
 
 - **Deploy:** `start.sh` (both modes) has the editor upload `lib/tiering/fluss-flink-tiering-*.jar`
   to the JobManager. An uploaded JAR is listed in the Flink Web UI under *Submit New Job*,
@@ -179,8 +179,8 @@ Details worth knowing:
 
 ## What survives a session
 
-This is the one concept that differs most from the VVP edition, where tables live in a
-persistent platform catalog.
+Not everything lives in a persistent catalog: some objects survive a new session and
+some do not.
 
 | Object | Where it is stored | After *New session*, a gateway restart, or a new `sql-client` |
 |--------|--------------------|------------------------------------------------------------------|
