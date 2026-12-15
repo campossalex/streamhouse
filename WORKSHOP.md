@@ -1,4 +1,4 @@
-# Real-Time to Lakehouse: Streaming Orders with Apache Fluss & Iceberg — Open-Source Edition
+# Real-Time to Lakehouse: Streaming Orders with Apache Fluss & Iceberg
 
 In this hands-on workshop you will build a **Streaming Lakehouse** with **Apache Flink**,
 **Apache Fluss** and **Apache Iceberg**, entirely on open source. You'll ingest a
