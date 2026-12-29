@@ -395,7 +395,8 @@ services:
     environment:
       TZ: UTC
       CB_SERVER_NAME: "Streaming Lakehouse Workshop"
-      CB_SERVER_URL: "http://localhost:8978"
+      # PUBLIC_HOST: the address the browser uses (deploy/aws sets it to the EC2 address).
+      CB_SERVER_URL: "http://${PUBLIC_HOST:-localhost}:8978"
       # Skips the first-run setup wizard.
       CB_ADMIN_NAME: cbadmin
       CB_ADMIN_PASSWORD: Admin123
