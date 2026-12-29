@@ -64,66 +64,31 @@ docker compose down -v      # stop everything and delete its data
 
 ## Run on AWS
 
-The same stack on a single EC2 instance. Attendees reach it through their browser; nothing
-is installed on their machines.
-
-> **Not tested end-to-end on AWS.** Everything below follows from how the stack is wired
-> (see *Network* for the specifics), but a dry run before a live workshop is worth it.
-
-### 1. Launch an instance
-
-| Setting | Value |
-|---|---|
-| **Instance type** | `m6i.xlarge` (4 vCPU, 16 GB) at minimum; `m6i.2xlarge` (8 vCPU, 32 GB) for headroom |
-| **AMI** | Amazon Linux 2023, x86_64 — the same family the repository's `terraform/` provisions |
-| **Storage** | 40 GB gp3 root volume |
-| **Network** | A public subnet with a public IPv4 address (or an Elastic IP, to keep the URL stable) |
-| **Security group** | See [Network](#3-network) below |
-
-Burstable `t3` types are not recommended: Flink, Trino and Fluss keep the CPU busy the
-whole time, and once CPU credits run out the jobs slow to a crawl.
-
-### 2. Install Docker and start the stack
-
-On Amazon Linux 2023:
+The same stack on a single EC2 instance, with Terraform, in one command each way:
 
 ```bash
-sudo dnf install -y docker git jq
-sudo systemctl enable --now docker
-sudo usermod -aG docker ec2-user
-
-# Docker Compose v2 is not packaged for Amazon Linux 2023: install the CLI plugin
-sudo mkdir -p /usr/local/lib/docker/cli-plugins
-sudo curl -fsSL -o /usr/local/lib/docker/cli-plugins/docker-compose \
-  https://github.com/docker/compose/releases/latest/download/docker-compose-linux-x86_64
-sudo chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+deploy/aws/deploy.sh --services-only    # a workshop: preflight, create, upload this folder, start
+deploy/aws/deploy.sh                    # a demo: the same, with every lab job submitted
+deploy/aws/destroy.sh                   # remove everything it created
 ```
 
-Log out and back in (for the `docker` group), then:
+The instance (`m7g.2xlarge`, 8 vCPU and 32 GB) is reachable only from the deploying
+machine's public IP. You need the AWS CLI with working credentials and Terraform or Docker.
+[deploy/aws/README.md](deploy/aws/README.md) has the details: what it creates, the preflight
+checks, and how to pick another size.
 
-```bash
-docker compose version      # must be ≥ 2.20
+For attendees on other machines, add the venue's egress range to the firewall:
+`EXTRA_CIDRS=198.51.100.0/24 deploy/aws/deploy.sh --services-only`.
 
-git clone https://github.com/campossalex/streaming_lakehouse.git
-cd streaming_lakehouse
-./start.sh --services-only
-```
-
-On Ubuntu, `curl -fsSL https://get.docker.com | sudo sh` installs Docker with the
-Compose plugin in one step.
-
-No clone access on the instance? Copy the directory instead:
-`rsync -av --exclude lib/ --exclude .git/ ./ ec2-user@<host>:streaming_lakehouse/`
-(`start.sh` downloads `lib/` on the instance).
-
-### 3. Network
+### Network
 
 **Inbound — the security group.** Nothing in this stack has authentication: Grafana runs
 as anonymous admin, the Flink Web UI accepts JAR uploads and runs them (arbitrary code),
 the SQL Gateway executes any SQL, and MinIO uses default keys. **Never open these ports
-to `0.0.0.0/0`.** Allow them only from your own IP, or the venue's egress range:
+to `0.0.0.0/0`.** `deploy.sh` refuses that, and lets in only your own IP plus
+`EXTRA_CIDRS`. Both get every port below except 9123 and 19092, which stay closed:
 
-| Port | Service | Open to |
+| Port | Service | Who needs it |
 |---|---|---|
 | 22 | SSH | Your IP |
 | 80 | Environment homepage | Attendees |
@@ -134,6 +99,7 @@ to `0.0.0.0/0`.** Allow them only from your own IP, or the venue's egress range:
 | 8082 | Kafbat UI (Kafka) | Attendees |
 | 3000 | Grafana | Attendees |
 | 8080 | Trino Web UI | Attendees (optional) |
+| 8090 | Fluss MCP server | Attendees (Lab 6, bonus) |
 | 5432, 5433, 8083, 8181, 9000, 9123, 19092 | PostgreSQL (shop, dwh), SQL Gateway, Polaris REST API, S3 API, Fluss, Kafka | **Nobody** — the containers reach each other on the internal Docker network; these are only for your own clients |
 
 **Outbound.** The instance needs internet access on the first `./start.sh` (and on every
@@ -154,15 +120,15 @@ public DNS name, and open 19092 to that client only.
 laptop; then use the same `localhost` URLs as locally (port 80 needs `sudo` on your side):
 
 ```bash
-sudo ssh -N -i key.pem ec2-user@<host> \
+sudo ssh -N -i deploy/aws/streamhouse-key.pem ubuntu@<host> \
   -L 80:localhost:80 -L 8084:localhost:8084 -L 8081:localhost:8081 -L 8978:localhost:8978 \
-  -L 9001:localhost:9001 -L 8082:localhost:8082 -L 3000:localhost:3000
+  -L 9001:localhost:9001 -L 8082:localhost:8082 -L 3000:localhost:3000 -L 8090:localhost:8090
 ```
 
-### 4. Clean up
+### Clean up
 
-`docker compose down -v` on the instance, then stop or terminate it — an `m6i.xlarge` left
-running costs roughly $4–6 a day, depending on the region.
+`deploy/aws/destroy.sh` removes the instance, its disk (all the workshop's data), the
+security group and the key pair. The instance costs money for as long as it runs.
 
 ---
 

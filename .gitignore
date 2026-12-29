@@ -1,0 +1,10 @@
+# Local overrides (TM_PROCESS_SIZE, PRELOAD_DDL); deploy/aws uploads it if present.
+.env
+
+# deploy/aws: Terraform state, providers, the generated SSH key
+deploy/aws/.terraform/
+deploy/aws/.terraform.lock.hcl
+deploy/aws/*.tfstate*
+deploy/aws/*.pem
+deploy/aws/known_hosts
+deploy/aws/*.tfvars.json
